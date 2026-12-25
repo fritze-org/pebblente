@@ -202,6 +202,32 @@ test('an older file is also rejected after using another link', async () => {
   assert.equal((await watch.show()).codes.length, 2);  // the last accepted list of this link
 });
 
+test('links with the same address but other keys are different links', async () => {
+  await firstSync([ALICE]);
+  const old = fs.readFileSync(file(), 'utf8');
+  publish([ALICE, BOB]);
+  await phone.open();
+
+  // Another publisher with its own key uses the same address.
+  const config = path.join(dir, 'config.json');
+  const mine = fs.readFileSync(config, 'utf8');
+  const key = link.split('#')[1];
+  const otherKey = 'B'.repeat(42) + 'A';
+  fs.writeFileSync(config, mine.replace(key, otherKey));
+  publish([ALICE]);
+  phone.save({link: link.replace(key, otherKey)});
+  await phone.settle();
+  assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
+
+  fs.writeFileSync(config, mine);
+  fs.writeFileSync(file(), old);
+  phone.notifications = [];
+  phone.save({link});
+  await phone.settle();
+  assert.match(phone.notifications[0], /older list/);
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
 test('a list that the phone cannot keep is not used', async () => {
   await firstSync([ALICE]);
   const set = phone.storage.set;

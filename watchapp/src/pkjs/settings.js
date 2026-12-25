@@ -75,18 +75,23 @@ exports.isCleared = function() {
 function cachedFiles() {
   var files = readObject(FILES);
   return !Array.isArray(files) ? [] : files.filter(function(cached) {
-    return cached && typeof cached.file === 'string' && typeof cached.ts === 'number';
+    return cached && typeof cached.file === 'string';
   });
 }
 
-// Returns {file, ts} for an address, or null. The file may belong to another key.
-exports.cachedFile = function(url) {
-  return cachedFiles().filter(function(cached) { return cached.url === url; })[0] || null;
+// Returns the files that were accepted from an address. Each may belong to another key.
+exports.cachedFiles = function(url) {
+  return cachedFiles().filter(function(cached) {
+    return cached.url === url;
+  }).map(function(cached) {
+    return cached.file;
+  });
 };
 
-// Throws an error if the phone cannot store it.
-exports.cacheFile = function(url, file, ts) {
-  var others = cachedFiles().filter(function(cached) { return cached.url !== url; });
+// Keeps a file in place of the previous one of the same link, if there is one. Throws an error if
+// the phone cannot store it.
+exports.cacheFile = function(url, file, ts, previous) {
+  var others = cachedFiles().filter(function(cached) { return cached.file !== previous; });
   localStorage.setItem(FILES, JSON.stringify(
     [{url: url, file: file, ts: ts}].concat(others).slice(0, MAX_FILES)));
 };

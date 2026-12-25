@@ -71,11 +71,17 @@ function download(url, done) {
   return xhr;
 }
 
-// The last accepted file, if it belongs to this link: then the key opens it.
+// The last accepted file of this link, which is the one that its key opens, or null.
 function openCached(link) {
-  var cached = settings.cachedFile(link.url);
-  var opened = cached && format.openFile(cached.file, link.key);
-  return opened && !opened.error ? opened : null;
+  var files = settings.cachedFiles(link.url);
+  for (var i = 0; i < files.length; i++) {
+    var opened = format.openFile(files[i], link.key);
+    if (!opened.error) {
+      opened.file = files[i];
+      return opened;
+    }
+  }
+  return null;
 }
 
 // Decides which list the watch should have. Calls done(error, list); there can be both, since
@@ -101,7 +107,7 @@ function findList(link, isCurrent, done) {
       return done('old', known);
     }
     try {
-      settings.cacheFile(link.url, text, opened.ts);
+      settings.cacheFile(link.url, text, opened.ts, known && known.file);
     } catch (e) {
       return done('storage', known);  // without its time, an older file could replace it later
     }
