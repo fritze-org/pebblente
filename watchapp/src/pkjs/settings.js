@@ -91,7 +91,9 @@ exports.cachedFiles = function(url) {
 // Keeps a file in place of the previous one of the same link, if there is one. Throws an error if
 // the phone cannot store it.
 exports.cacheFile = function(url, file, ts, previous) {
-  var others = cachedFiles().filter(function(cached) { return cached.file !== previous; });
+  var others = cachedFiles().filter(function(cached) {
+    return cached.url !== url || cached.file !== previous;
+  });
   localStorage.setItem(FILES, JSON.stringify(
     [{url: url, file: file, ts: ts}].concat(others).slice(0, MAX_FILES)));
 };

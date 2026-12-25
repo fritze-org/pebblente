@@ -228,6 +228,25 @@ test('links with the same address but other keys are different links', async () 
   assert.equal((await watch.show()).codes.length, 2);
 });
 
+test('two addresses with the same file are different links', async () => {
+  await firstSync([ALICE]);
+  const old = fs.readFileSync(file(), 'utf8');
+  publish([ALICE, BOB]);
+  await phone.open();
+  const newer = fs.readFileSync(file(), 'utf8');
+  answer = (url) => url.endsWith('/other') ? {status: 200, text: newer} : serve(url);
+  phone.save({link: 'https://pebble.example.org/other#' + link.split('#')[1]});
+  await phone.settle();
+  await phone.open();
+
+  fs.writeFileSync(file(), old);
+  phone.notifications = [];
+  phone.save({link});
+  await phone.settle();
+  assert.match(phone.notifications[0] || '', /older list/);
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
 test('a list that the phone cannot keep is not used', async () => {
   await firstSync([ALICE]);
   const set = phone.storage.set;
