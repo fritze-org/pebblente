@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish tagged Ente Auth codes for the Pebble
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=ENTE_CLI_HOME=%h/.local/share/ente-cli-jobs
+ExecStart=/bin/sh -c 'ENTE_CLI_VAULT_KEY="$(cat "$HOME/.config/ente-cli/vault-key")" exec uv run --script "$HOME/pebble-sync/publish.py" run'
