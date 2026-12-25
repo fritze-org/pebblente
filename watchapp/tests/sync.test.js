@@ -361,6 +361,16 @@ test('clearing the link removes the codes', async () => {
   assert.equal((await watch.show()).codes.length, 2);
 });
 
+test('saving without a link clears the watch even if the phone knows no link', async () => {
+  await firstSync();
+  phone.storage.clear();  // a new phone, or one that lost its settings
+  await phone.open();
+  assert.equal((await watch.show()).codes.length, 2);  // only saving is a deliberate act
+  phone.save({link: ''});
+  await phone.settle();
+  assert.deepEqual((await watch.show()).codes, []);
+});
+
 test('the link is cleared while a request is running', async () => {
   publish([ALICE]);
   answer = (url) => ({...serve(url), delay: 5000});

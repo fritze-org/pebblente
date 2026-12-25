@@ -4,7 +4,7 @@
 //   clay-settings    the values of the settings page, the sync link among them (written by Clay)
 //   totp-sync-files  the last accepted file of each of the last links, still encrypted, with
 //                    its address and time; the newest first
-//   totp-sync-clear  set after the link was cleared, until the watch has the state of a new link
+//   totp-sync-clear  set when saved without a link, until the watch has the state of a new link
 
 var Clay = require('@rebble/clay');
 var page = require('./page');
@@ -43,7 +43,6 @@ exports.prefs = function() {
 
 // Stores the answer of the settings page. Returns false if it cannot be read.
 exports.save = function(response) {
-  var before = exports.link();
   var stored = localStorage.getItem('clay-settings');
   try {
     clay.getSettings(response, false);
@@ -59,7 +58,7 @@ exports.save = function(response) {
     }
     return false;
   }
-  if (before !== '' && exports.link() === '') {
+  if (exports.link() === '') {  // even if there was none: the watch may have codes from elsewhere
     localStorage.setItem(CLEARED, '1');
     localStorage.removeItem(FILES);
   }

@@ -87,7 +87,8 @@ module.exports = [
         defaultValue: 'The phone keeps the sync link and the encrypted file. Together they ' +
           'reveal the secrets. The watch keeps the secrets unencrypted, so that it works ' +
           'without the phone. To remove the codes from the watch, delete the sync link here ' +
-          'and save while the app is open on the watch.'
+          'and save while the app is open on the watch. Saving without a link always does this, ' +
+          'also on a new phone.'
       },
       {
         type: 'text',
