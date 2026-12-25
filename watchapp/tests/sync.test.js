@@ -154,7 +154,8 @@ test('the settings page works with the stored values and can be cancelled', asyn
     assert.ok(page.includes(notice), notice);
   }
   const before = transfers();
-  for (const response of ['', 'CANCELLED', '%', '{}', '{"timeout":{"value":"30"}}']) {
+  for (const response of ['', 'CANCELLED', '%', '{}', '{"timeout":{"value":"30"}}',
+                          '{"link":{"value":null}}', '{"link":{}}', '{"link":{"value":7}}']) {
     phone.emit('webviewclosed', {response});
     await phone.settle();
   }

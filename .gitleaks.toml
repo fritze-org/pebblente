@@ -6,7 +6,7 @@ useDefault = true
 [[rules]]
 id = "sync-link"
 description = "Sync link with its key"
-regex = '''https?://[^\s"'<>#]+#([A-Za-z0-9_-]{43})\b'''
+regex = '''https?://[^\s"'<>#]+#([A-Za-z0-9_-]{43})(?:[^A-Za-z0-9_-]|$)'''
 secretGroup = 1
 
 [[rules]]
@@ -18,7 +18,7 @@ secretGroup = 1
 [[rules]]
 id = "raw-key"
 description = "256-bit key in base64url"
-regex = '''\b([A-Za-z0-9_-]{43})\b'''
+regex = '''(?:^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{43})(?:[^A-Za-z0-9_-]|$)'''
 secretGroup = 1
 entropy = 3.5
 

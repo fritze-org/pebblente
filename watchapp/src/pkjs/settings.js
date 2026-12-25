@@ -46,7 +46,8 @@ exports.save = function(response) {
   var before = exports.link();
   var stored = localStorage.getItem('clay-settings');
   try {
-    if (!clay.getSettings(response, false).hasOwnProperty('link')) {
+    clay.getSettings(response, false);
+    if (typeof readObject('clay-settings').link !== 'string') {
       // Not from our page. A missing link must not count as a cleared one.
       throw new Error('no link');
     }
