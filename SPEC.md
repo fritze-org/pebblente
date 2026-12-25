@@ -51,6 +51,8 @@ comparison yourself, because it means reading them.
 - Commits use a GitHub noreply address.
 - The app is meant for the Pebble appstore, as well as sideloading.
 - The app is called "TOTP Sync". The repository stays `pebblente`.
+- Security problems are reported through GitHub's private vulnerability reporting. `SECURITY.md` links to it and
+  gives no email address.
 - The repository is public, and all code for this project may be pushed to it.
 - The owner tests on the watch. Give them a `.pbw`, installation steps and a short list of things to check.
 
@@ -299,4 +301,4 @@ Call something tested only if it was run, and list what was not.
 
 ## 11. Open questions for the owner
 
-1. How users should report security problems privately.
+None at the moment.
