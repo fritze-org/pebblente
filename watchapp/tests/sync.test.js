@@ -57,7 +57,7 @@ function serve(url) {
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'totp-sync-'));
-  link = runServer('init', '--url', 'https://pebble.example.org');
+  link = runServer('init', '--url', 'https://pebble.example.org', '--allow-pipe');
   answer = serve;
   watch = new Watch();
   phone = new Phone(watch, (url) => answer(url));
@@ -92,6 +92,23 @@ async function firstSync(lines = [ALICE, BOB]) {
 }
 
 const transfers = () => phone.sent.filter((message) => message[0] === 4).length;
+
+test('after a rotation only the new link works', async () => {
+  await firstSync([ALICE]);
+  const old = link;
+  link = runServer('rotate', '--allow-pipe');
+  assert.notEqual(link, old);
+  publish([ALICE, BOB]);
+  phone.save({link: old});
+  await phone.settle();
+  assert.equal(phone.notifications.length, 1);
+  assert.match(phone.notifications[0], /no file at this address/);
+  assert.equal((await watch.show()).codes.length, 1);
+  phone.save({link});
+  await phone.settle();
+  assert.equal(phone.notifications.length, 1);
+  assert.equal((await watch.show()).codes.length, 2);
+});
 
 test('nothing is set up', async () => {
   await phone.open();

@@ -31,7 +31,10 @@ the watch and the password, they no longer help.
 - The publisher passes secrets only through a pipe and its memory. It never writes them to the disk
   unencrypted, and its messages contain names, but no secrets.
 - The configuration of the publisher (`~/.config/pebble-sync/config.json`) contains the key and is readable
-  only by its owner.
+  only by its owner. The publisher refuses to work if other users have access to it.
+- The publisher prints the sync link only to a terminal, unless told otherwise, so that it does not end up in
+  a log by accident. `publish.py rotate` replaces a link and deletes its file. It cannot take back what
+  somebody has already copied.
 - AES-GCM on the phone, and SHA-1, HMAC and TOTP on the watch, were written for this project, because
   PebbleKit JS and the Pebble SDK do not offer them. They are tested with the vectors of the standards
   and against Node.js. Nobody has audited them. They do not try to resist attacks that measure

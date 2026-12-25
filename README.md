@@ -94,6 +94,10 @@ Any web server will do that serves the files in `~/pebble-sync/www` over `https`
 and the network in `compose.yaml`, then run `docker compose up -d` in `~/pebble-sync`. Publish once before
 the first start: otherwise Docker creates the directory `www` for root.
 
+The path in the sync link should not become public, because it shows the size and the times of changes. The
+example turns off nginx's access log. If you turned on access logs in Traefik, they contain the path too. With
+another web server, turn off directory listings and keep its logs private.
+
 Check it with the part of the sync link before the `#`; it must show one line that starts with `totp-sync:1:`.
 
 ```sh
@@ -125,6 +129,11 @@ Install the app: take `watchapp.pbw` from a release, or build it as described be
 then open its settings in the phone app, paste the sync link and save. Print the link again with
 `uv run --script publish.py link`.
 
+Take care how the link gets to the phone. Good ways are a password manager that you have on both devices, or
+an SSH app on the phone in which you print the link. Do not send it by chat or email, where it stays in the
+history, and do not open it in a browser, which would keep it, key included, in its own. A camera app that
+reads the link from a QR code usually opens it in the browser, too.
+
 The app looks for changes each time it is opened.
 
 ## Good to know
@@ -134,12 +143,10 @@ The app looks for changes each time it is opened.
   that is more often an accident; use `run --allow-empty`.
 - **Lost phone or watch, or a leaked link:** the link cannot be revoked for data that somebody already
   has. Replace the link **before** you change any secrets, or the old link gets the new ones too:
-  1. Stop the publisher, also a run in progress: `systemctl --user stop pebble-sync.timer pebble-sync.service`.
-     Let no run by hand be active either.
-  2. Look up `source`, `tag` and `command` in `~/.config/pebble-sync/config.json`, delete this file and the
-     one in `www`, and run `init` again with the same source.
-  3. Change the secrets at the services. Then publish, save the new link in the settings on the phone and
-     start the timer again: `systemctl --user start pebble-sync.timer`.
+  1. Run `uv run --script publish.py rotate`. It waits for a run in progress, deletes the old file and prints
+     a new link. The source stays the same, and the timer can keep running.
+  2. Change the secrets at the services, and in the source.
+  3. Run `uv run --script publish.py run` and save the new link in the settings on the phone.
 - **Remove everything from the watch:** clear the sync link in the settings and save while the app is
   open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with
   the phone nearby. Saving any setting without a link always does this. On a new phone, enter the link
@@ -169,7 +176,8 @@ make -C watchapp/tests                      # watch code, phone code, end to end
 BUNDLE=$PWD/watchapp/build/pebble-js-app.js make -C watchapp/tests js             # the built phone code
 ```
 
-Run the last four from the top directory. Never use real links, exports or keys in tests or screenshots. CI
+Run the last four from the top directory. Never use real links, exports or keys in tests, screenshots or the
+emulator: there, the settings page opens through a website without `https`, which could read the link. CI
 scans the whole history for secrets; `.gitleaks.toml` lists the allowed test values.
 
 ## License

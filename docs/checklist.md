@@ -1,7 +1,8 @@
 # Checks on a real watch and phone
 
 The emulator has shown these, a real device has not. Use made-up codes first, for example a program
-that prints two `otpauth://` links.
+that prints two `otpauth://` links. Never enter a real sync link in the emulator: its settings page opens
+through a website without `https`, which could read the link.
 
 1. **First start:** the app shows "No codes yet" and points to the settings.
 2. **Settings:** they open on the phone and look right. Paste the sync link, save. The codes appear
@@ -18,3 +19,5 @@ that prints two `otpauth://` links.
 10. **Clear:** delete the link and save with the app open. The codes leave the watch.
 11. **Ente:** a tagged code arrives; one in the trash and one without the tag do not.
 12. **Timer:** `systemctl --user list-timers` shows the next run; the watch follows a change by itself.
+13. **New link:** run `publish.py rotate` and `publish.py run`. With the old link, saving the settings shows a
+    notification and the codes stay. With the new link, the codes arrive.

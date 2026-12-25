@@ -163,9 +163,10 @@ class Commands(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def call(self, *args) -> tuple[str, str]:
+    def call(self, *args, terminal=True) -> tuple[str, str]:
         """Returns (output, error message or warnings)."""
         out, err = io.StringIO(), io.StringIO()
+        out.isatty = lambda: terminal
         message = ""
         with (mock.patch.object(sys, "argv", ["publish.py", *args]),
               contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
@@ -203,6 +204,91 @@ class Commands(unittest.TestCase):
         self.assertIn("already exists", self.call("init", "--url", "https://pebble.example.org")[1])
         self.assertEqual(self.call("link")[0].strip(), url)
 
+    def test_link_only_goes_to_a_terminal(self):
+        init = ("init", "--url", "https://pebble.example.org")
+        out, error = self.call(*init, terminal=False)
+        self.assertEqual(out, "")
+        self.assertIn("--allow-pipe", error)
+        self.assertFalse(publish.CONFIG.exists())
+        url = self.call(*init, "--allow-pipe", terminal=False)[0]
+        before = publish.CONFIG.read_text()
+        for command in ("link", "rotate"):
+            out, error = self.call(command, terminal=False)
+            self.assertEqual(out, "")
+            self.assertIn("--allow-pipe", error)
+            self.assertNotIn(json.loads(before)["key"], error)
+        self.assertEqual(publish.CONFIG.read_text(), before)
+        self.assertEqual(self.call("link", "--allow-pipe", terminal=False)[0], url)
+        self.assertNotEqual(self.call("rotate", "--allow-pipe", terminal=False)[0], url)
+
+    def test_config_must_be_private(self):
+        url = self.init_command(f"echo '{link()}'")
+        for mode in (0o640, 0o604, 0o620):
+            publish.CONFIG.chmod(mode)
+            for command in ("run", "link", "rotate"):
+                with self.subTest(mode=oct(mode), command=command):
+                    out, error = self.call(command)
+                    self.assertEqual(out, "")
+                    self.assertIn("chmod 600", error)
+        self.assertFalse(self.published())
+        publish.CONFIG.chmod(0o600)
+        self.assertEqual(self.call("link")[0].strip(), url)
+
+    def test_rotate(self):
+        old_url = self.init_command(f"echo '{link()}'")
+        self.call("run")
+        old = json.loads(publish.CONFIG.read_text())
+        out, note = self.call("rotate")
+        new = json.loads(publish.CONFIG.read_text())
+        self.assertRegex(out, r"^https://pebble\.example\.org/[0-9a-f]{32}#[A-Za-z0-9_-]{43}\n$")
+        self.assertEqual(self.call("link")[0], out)
+        self.assertNotIn(old["name"], out)
+        self.assertNotIn(old["key"], out)
+        self.assertNotEqual(out.strip(), old_url)
+        self.assertEqual({**new, "name": 0, "key": 0}, {**old, "name": 0, "key": 0})
+        self.assertEqual(stat.S_IMODE(publish.CONFIG.stat().st_mode), 0o600)
+        self.assertIn("change the secrets", note)
+        self.assertFalse(self.published())
+        self.call("run")
+        self.assertEqual([p.name for p in self.www.iterdir()], [new["name"]])
+        self.assertEqual(self.names(), ["Example"])
+
+    def test_rotate_without_a_file(self):
+        self.assertIn("is missing", self.call("rotate")[1])
+        url = self.init()
+        out, note = self.call("rotate")
+        self.assertIn("there was no file", note)
+        self.assertNotEqual(out.strip(), url)
+
+    def test_rotate_changes_nothing_if_the_old_file_stays(self):
+        url = self.init_command(f"echo '{link()}'")
+        self.call("run")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            out, error = self.call("rotate")
+        self.assertEqual(out, "")
+        self.assertIn("the link is unchanged", error)
+        self.assertEqual(self.call("link")[0].strip(), url)
+
+    def test_waiting_run_uses_the_new_key(self):
+        self.init_command(f"echo '{link()}'")
+        waiting = threading.Event()
+        flock = fcntl.flock
+
+        def signalling_flock(lock, how):
+            if how == fcntl.LOCK_EX:
+                waiting.set()
+            flock(lock, how)
+
+        with publish.locked_config() as config, mock.patch.object(fcntl, "flock", signalling_flock):
+            thread = threading.Thread(target=self.call, args=("run",))
+            thread.start()
+            self.assertTrue(waiting.wait(10))
+            old_name = config["name"]
+            publish.save_config({**config, **publish.new_address()})
+        thread.join(10)
+        self.assertFalse((self.www / old_name).exists())
+        self.assertEqual(self.names(), ["Example"])
+
     def test_init_refuses(self):
         good = ["init", "--url", "https://pebble.example.org"]
         for args in (["init", "--url", "http://pebble.example.org"],
@@ -218,12 +304,14 @@ class Commands(unittest.TestCase):
     def test_without_configuration(self):
         self.assertIn("is missing", self.call("run")[1])
         publish.CONFIG.parent.mkdir()
+        publish.CONFIG.touch(0o600)
         for text in ("", "[]", "{}", '{"source": "other"}'):
             publish.CONFIG.write_text(text)
             self.assertTrue(self.call("run")[1])
 
     def test_config_of_an_earlier_version(self):
         publish.CONFIG.parent.mkdir()
+        publish.CONFIG.touch(0o600)
         publish.CONFIG.write_text(json.dumps({
             "url": "https://pebble.example.org", "name": "0" * 32, "key": KEY, "tag": "watch"}))
         self.assertIn("is from an earlier version", self.call("run")[1])
@@ -318,8 +406,7 @@ class Commands(unittest.TestCase):
 
     def test_runs_do_not_overlap(self):
         self.init_command(f"echo '{link()}'")
-        with publish.CONFIG.open() as other_run:
-            fcntl.flock(other_run, fcntl.LOCK_EX)
+        with publish.locked_config():
             thread = threading.Thread(target=self.call, args=("run",))
             thread.start()
             thread.join(0.5)
