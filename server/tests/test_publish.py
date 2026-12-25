@@ -1,13 +1,16 @@
 """Tests of publish.py. Run: uv run --with cryptography==50.0.1 python -m unittest discover server/tests"""
 import base64
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
 import os
+import signal
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -280,24 +283,42 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.content(), before)
 
     def test_hanging_source(self):
-        pid = self.dir / "pid"
-        self.init_command(f"echo '{link()}'; sleep 60 & echo $! > {pid}; wait")
-        with mock.patch.object(publish, "SOURCE_TIMEOUT", 0.5):
-            start = time.monotonic()
-            self.assertIn("did not finish", self.call("run")[1])
-        self.assertLess(time.monotonic() - start, 10)
-        self.assertFalse(self.published())
-        for _ in range(50):  # the program that it started is gone as well
-            state = Path(f"/proc/{pid.read_text().strip()}/stat")
+        # The program itself may hang, or be gone while one that it started holds the pipe.
+        for number, ending in enumerate(("wait", "exit 0")):
+            with self.subTest(ending):
+                publish.CONFIG.unlink(missing_ok=True)
+                pid = self.dir / f"pid{number}"
+                self.init_command(f"echo '{link()}'; sleep 60 & echo $! > {pid}; {ending}")
+                with mock.patch.object(publish, "SOURCE_TIMEOUT", 0.5):
+                    start = time.monotonic()
+                    self.assertIn("did not finish", self.call("run")[1])
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertFalse(self.published())
+                self.assert_ends(int(pid.read_text()))
+
+    def assert_ends(self, pid: int):
+        for _ in range(50):
             try:
-                gone = state.read_text().split()[2] == "Z"
+                gone = Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z"
             except (FileNotFoundError, ProcessLookupError):  # it may vanish at any moment
                 gone = True
             if gone:
-                break
+                return
             time.sleep(0.1)
-        else:
-            self.fail("a child process survived")
+        os.kill(pid, signal.SIGKILL)
+        self.fail("a child process survived")
+
+    def test_runs_do_not_overlap(self):
+        self.init_command(f"echo '{link()}'")
+        with publish.CONFIG.open() as other_run:
+            fcntl.flock(other_run, fcntl.LOCK_EX)
+            thread = threading.Thread(target=self.call, args=("run",))
+            thread.start()
+            thread.join(0.5)
+            self.assertTrue(thread.is_alive())
+            self.assertFalse(self.published())
+        thread.join(10)
+        self.assertTrue(self.published())
 
     def test_error_output_is_not_passed_on(self):
         self.init_command(f"echo '{link()}'; echo '{SECRET}' >&2; exit 1")

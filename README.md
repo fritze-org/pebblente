@@ -133,10 +133,12 @@ The app looks for changes each time it is opened.
   next start of the app. When the last code goes, the publisher refuses to publish an empty list, because
   that is more often an accident; use `run --allow-empty`.
 - **Lost phone or watch, or a leaked link:** the link cannot be revoked for data that somebody already
-  has. Change the secrets at the services. Then delete `~/.config/pebble-sync/config.json` and the file in
-  `www`, and run `init` again for a new link.
+  has. Change the secrets at the services. For a new link, look up `source`, `tag` and `command` in
+  `~/.config/pebble-sync/config.json`, delete this file and the one in `www`, and run `init` again with the
+  same source. Then publish, and save the new link in the settings on the phone.
 - **Remove everything from the watch:** clear the sync link in the settings and save while the app is
-  open on the watch. Or uninstall the app.
+  open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with
+  the phone nearby. If the settings show no link but the watch still has codes, uninstall the app.
 - **Space:** Pebble, Pebble Steel, Time, Time Steel, Time Round and Pebble 2 have 4 kB for all codes, enough
   for about 80 with short names. The newer models hold 100. A list that does not fit is refused as a whole.
 - **Server inside your home network:** it needs a certificate that the phone trusts and a normal host name.

@@ -64,20 +64,23 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Whatever happened: no log and no notification may contain the link, a secret or a code.
-  const key = link.split('#')[1];
-  const visible = [...phone.logs, ...phone.notifications].join('\n');
-  for (const secret of [link, key, new URL(link).pathname, RFC_SECRET, 'pebble.example.org',
-                        'MTIzNDU2Nzg5MDEyMzQ1Njc4OTA', '94287082', 'JBSWY3DPEHPK3PXP', 'alice']) {
-    assert.ok(!visible.includes(secret), `visible: ${secret}`);
+  try {
+    // Whatever happened: no log and no notification may contain the link, a secret or a code.
+    const key = link.split('#')[1];
+    const visible = [...phone.logs, ...phone.notifications].join('\n');
+    for (const secret of [link, key, new URL(link).pathname, RFC_SECRET, 'pebble.example.org',
+                          'MTIzNDU2Nzg5MDEyMzQ1Njc4OTA', '94287082', 'JBSWY3DPEHPK3PXP', 'alice']) {
+      assert.ok(!visible.includes(secret), `visible: ${secret}`);
+    }
+    // Nor may the phone keep the decrypted list, or the watch receive the link.
+    assert.ok(![...phone.storage.values()].join().includes('MTIzNDU2Nzg5'));
+    for (const message of phone.sent) {
+      assert.ok(!Buffer.from(message).includes(key));
+    }
+  } finally {
+    watch.close();
+    fs.rmSync(dir, {recursive: true});
   }
-  // Nor may the phone keep the decrypted list, or the watch receive the link.
-  assert.ok(![...phone.storage.values()].join().includes('MTIzNDU2Nzg5'));
-  for (const message of phone.sent) {
-    assert.ok(!Buffer.from(message).includes(key));
-  }
-  watch.close();
-  fs.rmSync(dir, {recursive: true});
 });
 
 async function firstSync(lines = [ALICE, BOB]) {
@@ -179,6 +182,45 @@ test('an older file is rejected', async () => {
   assert.match(phone.notifications[0], /older list/);
 });
 
+test('an older file is also rejected after using another link', async () => {
+  await firstSync([ALICE]);
+  const old = fs.readFileSync(file(), 'utf8');
+  publish([ALICE, BOB]);
+  await phone.open();
+
+  const other = 'https://pebble.example.org/other#' + link.split('#')[1];
+  answer = (url) => url.endsWith('/other') ? {status: 200, text: old} : serve(url);
+  phone.save({link: other});
+  await phone.settle();
+  assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
+
+  fs.writeFileSync(file(), old);
+  phone.notifications = [];
+  phone.save({link});
+  await phone.settle();
+  assert.match(phone.notifications[0], /older list/);
+  assert.equal((await watch.show()).codes.length, 2);  // the last accepted list of this link
+});
+
+test('a list that the phone cannot keep is not used', async () => {
+  await firstSync([ALICE]);
+  const set = phone.storage.set;
+  phone.storage.set = function(key, value) {
+    if (key === 'totp-sync-files') {
+      throw new Error('full');
+    }
+    return set.call(this, key, value);
+  };
+  publish([ALICE, BOB]);
+  phone.save({link});
+  await phone.settle();
+  assert.match(phone.notifications[0], /storage/);
+  assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
+  delete phone.storage.set;
+  await phone.open();
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
 test('failures change nothing and are only shown after saving', async () => {
   await firstSync();
   const before = await watch.show();
@@ -253,7 +295,7 @@ test('the link changes while a request is running', async () => {
   await phone.settle();
   // The late answer for the old link was discarded: neither shown nor kept.
   assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
-  assert.ok(!phone.storage.get('totp-sync-file').includes(newFile.trim()));
+  assert.ok(!phone.storage.get('totp-sync-files').includes(newFile.trim()));
 });
 
 test('clearing the link removes the codes', async () => {
@@ -283,7 +325,7 @@ test('the link is cleared while a request is running', async () => {
   phone.save({link: ''});
   await phone.settle();
   assert.deepEqual((await watch.show()).codes, []);
-  assert.ok(!phone.storage.has('totp-sync-file'));
+  assert.ok(!phone.storage.has('totp-sync-files'));
 });
 
 test('clearing the link while the watch is away is made up for later', async () => {
@@ -345,6 +387,31 @@ test('lost answers of the watch', async () => {
   phone.save({link});
   await phone.settle();
   assert.deepEqual(phone.notifications, []);  // the revision shows that all is well
+});
+
+test('lost preferences are reported', async () => {
+  await firstSync();
+  phone.lose = (message) => message[0] === 3 ? 'message' : null;
+  phone.save({link, timeout: '120'});
+  await phone.settle();
+  assert.match(phone.notifications[0], /did not answer/);
+  phone.lose = () => null;
+  await phone.open();
+  assert.equal((await watch.show()).timeout, 120);
+});
+
+test('an old question to the watch does not disturb a new one', async () => {
+  publish([ALICE]);
+  phone.loseReply = (reply) => reply[0] === 2;
+  await phone.open();
+  phone.start();
+  const first = phone.sent.length;
+  await phone.settle(() => phone.sent.length === first + 3 && phone.inFlight === 0);
+  phone.save({link});  // the last timer of the first question is still running
+  await phone.settle(() => phone.sent.length === first + 6);
+  phone.loseReply = () => false;
+  await phone.settle();
+  assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
 });
 
 test('the app on the watch is closed in the middle of a transfer', async () => {

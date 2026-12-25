@@ -45,7 +45,7 @@ static TransferEvent begin(Transfer *transfer, const uint8_t *data, size_t size,
 
 static void add(Transfer *transfer, const uint8_t *data, size_t size) {
   // A record that comes twice was repeated by the phone because the acknowledgement got lost.
-  if (!transfer->running || size < 1 || data[0] != transfer->next) {
+  if (!transfer->running || size < 2 || data[0] != transfer->next) {
     return;
   }
   const uint8_t *record = data + 1;

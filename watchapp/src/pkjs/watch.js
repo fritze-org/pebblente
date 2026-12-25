@@ -61,7 +61,9 @@ exports.askState = function(isCurrent, done) {
   var timer;
   function finish(revision) {
     clearTimeout(timer);
-    delete waiting[KIND.STATE];
+    if (waiting[KIND.STATE] === answered) {  // else a newer question is waiting
+      delete waiting[KIND.STATE];
+    }
     if (isCurrent()) {
       done(revision);
     }

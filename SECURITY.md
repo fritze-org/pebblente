@@ -25,8 +25,9 @@ the watch and the password, they no longer help.
 - The file is encrypted with AES-256-GCM and a random IV. The key is in the part of the sync link after
   the `#`, which is never sent. The app only accepts `https`.
 - The app authenticates the file before it uses anything in it, checks every field, and rejects the whole
-  file if one is wrong. It rejects a list older than the last one it accepted. A server can hold back
-  new lists, though; the app cannot notice that.
+  file if one is wrong. It rejects a list older than the last one it accepted for the same link. For this
+  the phone keeps the last file of the five links used last, until the link is cleared. A server can hold
+  back new lists, though; the app cannot notice that.
 - The publisher passes secrets only through a pipe and its memory. It never writes them to the disk
   unencrypted, and its messages contain names, but no secrets.
 - The configuration of the publisher (`~/.config/pebble-sync/config.json`) contains the key and is readable

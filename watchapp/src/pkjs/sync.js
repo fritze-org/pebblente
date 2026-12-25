@@ -25,6 +25,8 @@ var ADVICE = {
   'content': 'The published file has invalid content. Update publish.py and run it again.',
   'old': 'The server sent an older list than before, so it was not used. Run "publish.py run" ' +
     'on the server.',
+  'storage': 'The phone could not keep the list, so it was not used. Free some storage on the ' +
+    'phone, then save the settings again.',
   'too large': 'The list is too large for this watch. Publish fewer codes.',
   'failed': 'The watch could not store the list. Open the app on the watch to try again.',
   'no answer': 'The watch did not answer. Open the app on the watch to try again.'
@@ -101,7 +103,7 @@ function findList(link, isCurrent, done) {
     try {
       settings.cacheFile(link.url, text, opened.ts);
     } catch (e) {
-      console.log('The file could not be kept on the phone');
+      return done('storage', known);  // without its time, an older file could replace it later
     }
     done(null, opened);
   });
@@ -155,7 +157,11 @@ exports.run = function(userIsWaiting) {
       return;
     }
     revision = answer;
-    watch.sendPrefs(settings.prefs(), isCurrent, function() {
+    watch.sendPrefs(settings.prefs(), isCurrent, function(success) {
+      if (!success) {
+        report('no answer');
+        return;
+      }
       watchReady = true;
       deliver();
     });

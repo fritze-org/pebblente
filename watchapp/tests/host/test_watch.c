@@ -289,6 +289,14 @@ static void test_transfer(void) {
     CHECK(send_kind(&transfer, MSG_END) == TRANSFER_FAILED);
   }
 
+  // A record without content, whose size is made up for by the count
+  begin(&transfer, list.revision, 2, 14, 4096);
+  Prefs unused;
+  transfer_message(&transfer, (const uint8_t[]){MSG_CODE, 0}, 2, 4096, &unused);
+  transfer_message(&transfer, (const uint8_t[]){MSG_CODE, 1, 6, 30, 1, 7, 1, 'k', 'E', 'x', 'a',
+                                                'm', 'p', 'l', 'e', 'u'}, 16, 4096, &unused);
+  CHECK(send_kind(&transfer, MSG_END) == TRANSFER_FAILED);
+
   // An empty list
   CHECK(begin(&transfer, list.revision, 0, 0, 4096) == TRANSFER_NOTHING);
   CHECK(send_kind(&transfer, MSG_END) == TRANSFER_COMPLETE);

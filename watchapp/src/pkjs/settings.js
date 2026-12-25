@@ -2,13 +2,15 @@
 
 // The settings page and what is stored on the phone:
 //   clay-settings    the values of the settings page, the sync link among them (written by Clay)
-//   totp-sync-file   the last accepted file, still encrypted, with its address and time
+//   totp-sync-files  the last accepted file of each of the last links, still encrypted, with
+//                    its address and time; the newest first
 //   totp-sync-clear  set after the link was cleared, until a new link is saved
 
 var Clay = require('@rebble/clay');
 var page = require('./page');
 
-var FILE = 'totp-sync-file';
+var FILES = 'totp-sync-files';
+var MAX_FILES = 5;
 var CLEARED = 'totp-sync-clear';
 var TIMEOUTS = [0, 30, 60, 120, 300];
 
@@ -61,7 +63,7 @@ exports.save = function(response) {
     localStorage.removeItem(CLEARED);
   } else if (before !== '') {
     localStorage.setItem(CLEARED, '1');
-    localStorage.removeItem(FILE);
+    localStorage.removeItem(FILES);
   }
   return true;
 };
@@ -70,13 +72,21 @@ exports.isCleared = function() {
   return localStorage.getItem(CLEARED) === '1';
 };
 
+function cachedFiles() {
+  var files = readObject(FILES);
+  return !Array.isArray(files) ? [] : files.filter(function(cached) {
+    return cached && typeof cached.file === 'string' && typeof cached.ts === 'number';
+  });
+}
+
 // Returns {file, ts} for an address, or null. The file may belong to another key.
 exports.cachedFile = function(url) {
-  var cached = readObject(FILE);
-  return cached.url === url && typeof cached.file === 'string' && typeof cached.ts === 'number' ?
-    cached : null;
+  return cachedFiles().filter(function(cached) { return cached.url === url; })[0] || null;
 };
 
+// Throws an error if the phone cannot store it.
 exports.cacheFile = function(url, file, ts) {
-  localStorage.setItem(FILE, JSON.stringify({url: url, file: file, ts: ts}));
+  var others = cachedFiles().filter(function(cached) { return cached.url !== url; });
+  localStorage.setItem(FILES, JSON.stringify(
+    [{url: url, file: file, ts: ts}].concat(others).slice(0, MAX_FILES)));
 };

@@ -22,6 +22,7 @@ Secrets only pass through a pipe and memory; they are never written to disk unen
 import argparse
 import base64
 import binascii
+import fcntl
 import hashlib
 import json
 import os
@@ -65,13 +66,16 @@ def output_of(command: list[str]) -> str:
         raise SourceError(f"could not start {command[0]}: {type(error).__name__}") from None
     try:
         output, _ = process.communicate(timeout=SOURCE_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    except BaseException as error:
+        try:  # including the programs it started, which may be the only ones left
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.stdout.close()
+        process.wait()
+        if not isinstance(error, subprocess.TimeoutExpired):
+            raise
         raise SourceError(f"{command[0]} did not finish within {SOURCE_TIMEOUT:g} seconds") from None
-    finally:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)  # including the programs it started
-            process.stdout.close()
-            process.wait()
     if process.returncode:
         raise SourceError(f"{command[0]} exited with status {process.returncode}; "
                           "run it by hand to see why")
@@ -296,6 +300,12 @@ def init(args) -> None:
 
 def run(args) -> None:
     config = load_config()
+    with CONFIG.open() as lock:  # a run by hand and one by the timer must not overtake each other
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        publish(config, args)
+
+
+def publish(config: dict, args) -> None:
     try:
         links = SOURCES[config["source"]](config)
     except SourceError as error:
