@@ -1,8 +1,12 @@
 # Specification
 
-Ente Auth TOTP codes on a Pebble watch, kept in sync automatically.
+TOTP codes from an authenticator on a Pebble watch, kept in sync automatically.
 
-    Ente cloud -> ente CLI -> publish.py (user's server, timer) -> encrypted file -> watchapp
+    source -> publish.py (user's server, timer) -> encrypted file -> watchapp
+
+The first supported source is Ente Auth, through its CLI. Only the source knows about Ente: the file format,
+the phone code and the watch code must not mention or assume it. Anyone can write another source, or
+another publisher that produces the same file.
 
 This document is the brief for building the watchapp from scratch. "Must" is a requirement;
 "suggested" may be changed for a good reason, which belongs in the commit message.
@@ -42,7 +46,7 @@ comparison yourself, because it means reading them.
 
 ## 2. Decisions already made by the owner
 
-- Ente is the only source of codes. No manual entry, import, renaming, reordering or backup on the phone.
+- The published file is the only source of codes for the app. No manual entry, import, renaming, reordering or backup on the phone.
 - License: BSD-3-Clause, copyright "fritze-org" (the existing `LICENSE`).
 - Commits use a GitHub noreply address.
 - The app is meant for the Pebble appstore, as well as sideloading.
@@ -66,11 +70,24 @@ Keep: the `init`, `run`, `run --dry-run`, `run --allow-empty` and `link` command
 (default tag `watch`, ignoring case), skipping of trashed codes, warnings that never contain secrets, atomic
 writes, and no rewrite when nothing changed.
 
+**Sources.** Separate getting the codes from filtering, sealing and publishing them. A source returns
+`otpauth://` links, one per line. `init --source` selects it and the configuration stores it.
+
+- `ente` (default): runs the Ente CLI. The tag filter and the trash marker come from Ente's `codeDisplay` field
+  and belong to this source only.
+- `command`: runs a program chosen by the user, stored as a list of arguments and started without a shell, and
+  reads its standard output. Everything it prints is published, since links from elsewhere carry no tags;
+  `init` must say so.
+
+For every source, a non-zero exit status or a timeout publishes nothing. That is why there is no mode that reads
+standard input: a pipe hides the failure of the program before it, and a cut-off list would remove codes from the
+watch. Do not build in or advertise other authenticators until somebody has tried them.
+
 Change to this wire format. It is new, so no compatibility with the old one is needed.
 
-    pebblente:1:<base64url iv>:<base64url ciphertext and tag>
+    totp-sync:1:<base64url iv>:<base64url ciphertext and tag>
 
-- AES-256-GCM, random 96-bit IV, 128-bit tag, additional data `pebblente:1` in ASCII.
+- AES-256-GCM, random 96-bit IV, 128-bit tag, additional data `totp-sync:1` in ASCII.
 - base64url has no padding. One trailing newline is allowed.
 - Sync link: `https://host/path#<base64url 256-bit key>`.
 - Plaintext: UTF-8 JSON.
@@ -97,6 +114,8 @@ standard library. An invalid secret is skipped with a warning.
 - Sort by name ignoring case, then user, then key. Remove exact duplicates.
 - At most 100 codes; warn about the rest.
 - Two codes with the same name are told apart by `user`, which the watch displays.
+
+Describe the format in `docs/format.md`, with a test vector, so that others can write a publisher.
 
 ## 5. Phone: PebbleKit JS
 
@@ -208,7 +227,8 @@ Say this plainly in `README.md` and `SECURITY.md`:
 
 - The web server, and anyone who fetches the file, sees ciphertext, its size and when it changes.
 - Whoever has the sync link can read every published secret.
-- The server account that runs the CLI can read all Ente Auth codes, not only the tagged ones.
+- The server account that runs the publisher can read everything its source can. With Ente that is all codes, not
+  only the tagged ones.
 - The phone holds the link and the encrypted file, which together reveal the secrets. The watch holds the
   secrets unencrypted.
 
@@ -225,8 +245,8 @@ From the documentation at developer.repebble.com, read on 2026-12-25. Check it a
 - Icons 80x80 and 144x144, and a 25x25 menu icon in the app.
 - The policies forbid suggesting that another company authorized the app, and names or icons that are
   confusingly similar to existing products. Do not use Ente's or Pebble's logos.
-- The description must say in its first lines that the user needs an own server with the Ente CLI, and that
-  the app is unofficial.
+- The description must say in its first lines that the user needs an own server running the
+  publisher, which sources are supported, and that the app is unofficial.
 - Read the SDK license and the distribution agreement, and tell the owner about anything that conflicts with
   BSD-3-Clause or with an app like this one. Nobody has reviewed them yet.
 - The built app contains Clay, so its MIT notice must be shipped with the app, not only in the repository.
@@ -238,7 +258,7 @@ Tests that must run in CI on every push and pull request:
 - C code compiled on the computer: SHA-1, HMAC and TOTP vectors, 6 and 8 digits, keys of 1, 20, 63 and 64
   bytes, times beyond 2038.
 - Phone crypto against Node's `crypto`: payload lengths 0 to 300, and a changed bit in IV, data, tag and header.
-- `publish.py`: parsing, filtering, limits, names in UTF-8, long and invalid secrets, unchanged lists.
+- `publish.py`: both sources, including failing and hanging programs, parsing, filtering, limits, names in UTF-8, long and invalid secrets, unchanged lists.
 - End to end, with the real `publish.py`, the fake CLI and the real phone code, and the Pebble APIs stubbed:
   first sync, no change, add, remove, older file, tampering, HTTP errors, timeout, bad link, link changed
   during a request, cleared link, lost messages, reinstalled watchapp.
@@ -270,7 +290,7 @@ Call something tested only if it was run, and list what was not.
 1. Check whether the repository is public. If it is, ask the owner before pushing watchapp code.
 2. Watchapp skeleton with the permission, `pebble build`, and the emulator.
 3. Crypto on both sides, with tests.
-4. Server changes, phone sync, protocol, storage.
+4. Server changes with both sources, phone sync, protocol, storage.
 5. Interface, then settings page, on all display shapes.
 6. CI, documentation, store material.
 7. Show the owner the result and everything that is still untested.
@@ -278,6 +298,6 @@ Call something tested only if it was run, and list what was not.
 ## 11. Open questions for the owner
 
 1. The display name. "Pebblente" is the working name. It joins two product names, so there is some risk of a
-   complaint under the store policy above. The description must say "unofficial" either way. Confirm the name
+   complaint under the store policy above, and it suggests that the app only works with Ente. The description must say "unofficial" either way. Confirm the name
    before the first submission; the UUID identifies the app, so a later change is possible.
 2. How users should report security problems privately.
