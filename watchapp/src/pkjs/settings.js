@@ -4,7 +4,7 @@
 //   clay-settings    the values of the settings page, the sync link among them (written by Clay)
 //   totp-sync-files  the last accepted file of each of the last links, still encrypted, with
 //                    its address and time; the newest first
-//   totp-sync-clear  set after the link was cleared, until a new link is saved
+//   totp-sync-clear  set after the link was cleared, until the watch has the state of a new link
 
 var Clay = require('@rebble/clay');
 var page = require('./page');
@@ -59,10 +59,7 @@ exports.save = function(response) {
     }
     return false;
   }
-  var link = exports.link();
-  if (link !== '') {
-    localStorage.removeItem(CLEARED);
-  } else if (before !== '') {
+  if (before !== '' && exports.link() === '') {
     localStorage.setItem(CLEARED, '1');
     localStorage.removeItem(FILES);
   }
@@ -71,6 +68,13 @@ exports.save = function(response) {
 
 exports.isCleared = function() {
   return localStorage.getItem(CLEARED) === '1';
+};
+
+// The old codes are gone from the watch. Without a link the wish stays: there may be another watch.
+exports.clearDone = function() {
+  if (exports.link() !== '') {
+    localStorage.removeItem(CLEARED);
+  }
 };
 
 function cachedFiles() {

@@ -257,6 +257,9 @@ def write_atomic(path: Path, text: str, mode: int) -> None:
 def load_config() -> dict:
     try:
         config = json.loads(CONFIG.read_text())
+        if "source" not in config and "key" in config:
+            sys.exit(f"{CONFIG} is from an earlier version, whose files the app cannot read; delete it "
+                     f"and the old file in {WWW}, run `publish.py init` again and use the new link")
         if config["source"] not in SOURCES:
             sys.exit(f"{CONFIG}: unknown source")
         return config

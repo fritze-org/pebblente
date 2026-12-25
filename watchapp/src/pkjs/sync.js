@@ -141,18 +141,30 @@ exports.run = function(userIsWaiting) {
   var watchReady = false;
   var listReady = false;
   function deliver() {
-    if (!watchReady || !listReady || !list) {
+    if (!watchReady || !listReady) {
+      return;
+    }
+    if (!list && settings.isCleared()) {
+      list = {revision: NO_REVISION, records: []};  // the wipe has not reached the watch yet
+    }
+    if (!list) {
       return;
     }
     if (revision && revision.join() === list.revision.join()) {
       console.log('Sync: the watch is up to date');
+      settings.clearDone();
       return;
     }
     watch.sendList(list.revision, list.records, isCurrent, function(result) {
       if (result === 'stored') {
         console.log('Sync: stored ' + list.records.length + ' codes');
+        settings.clearDone();
       } else {
         report(result);
+        if (result !== 'no answer' && list.records.length > 0 && settings.isCleared()) {
+          list = null;
+          deliver();
+        }
       }
     });
   }
@@ -175,16 +187,15 @@ exports.run = function(userIsWaiting) {
 
   var text = settings.link();
   if (text === '') {
-    if (settings.isCleared()) {
-      list = {revision: NO_REVISION, records: []};
-      listReady = true;
-      deliver();
-    }
+    listReady = true;
+    deliver();
     return;
   }
   var link = format.parseLink(text);
   if (!link) {
     report('link');
+    listReady = true;
+    deliver();
     return;
   }
   findList(link, isCurrent, function(error, found) {

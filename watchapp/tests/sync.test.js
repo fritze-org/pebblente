@@ -385,6 +385,36 @@ test('clearing the link while the watch is away is made up for later', async () 
   assert.deepEqual((await watch.show()).codes, []);
 });
 
+test('a wipe that did not reach the watch is not lost if the next link fails', async () => {
+  const key = link.split('#')[1];
+  const tooMany = [...Array(100).keys()].map((i) => entry(`Service number ${i}`, 'someone@pebble.example.org'));
+  for (const problem of ['invalid', 'missing', 'refused']) {
+    phone.notifications = [];
+    await firstSync();
+    phone.lose = () => 'message';
+    phone.save({link: ''});
+    await phone.settle();
+    assert.equal((await watch.show()).codes.length, 2);
+
+    phone.lose = () => null;
+    if (problem === 'refused') {
+      publish(tooMany);
+    }
+    phone.notifications = [];
+    phone.save({link: {invalid: 'nonsense', refused: link,
+                       missing: 'https://pebble.example.org/none#' + key}[problem]});
+    await phone.settle();
+    assert.deepEqual((await watch.show()).codes, [], problem);
+    assert.equal(phone.notifications.length, 1, problem);
+
+    publish([ALICE]);
+    phone.save({link});
+    await phone.settle();
+    assert.equal((await watch.show()).codes.length, 1);
+    assert.ok(!phone.storage.has('totp-sync-clear'));
+  }
+});
+
 test('lost messages and acknowledgements', async () => {
   publish([ALICE, BOB]);
   phone.storage.set('clay-settings', JSON.stringify({link}));

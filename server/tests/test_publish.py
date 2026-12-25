@@ -222,6 +222,14 @@ class Commands(unittest.TestCase):
             publish.CONFIG.write_text(text)
             self.assertTrue(self.call("run")[1])
 
+    def test_config_of_an_earlier_version(self):
+        publish.CONFIG.parent.mkdir()
+        publish.CONFIG.write_text(json.dumps({
+            "url": "https://pebble.example.org", "name": "0" * 32, "key": KEY, "tag": "watch"}))
+        self.assertIn("is from an earlier version", self.call("run")[1])
+        publish.CONFIG.write_text("{}")
+        self.assertIn("is damaged", self.call("run")[1])
+
     def test_ente_filter(self):
         self.init()
         self.export.write_text("\n".join([

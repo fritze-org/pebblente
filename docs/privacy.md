@@ -12,13 +12,14 @@ contains nothing about you, but the operator of that server sees the IP address 
 every download. The key that decrypts the file is never sent. The phone sends the decrypted list to
 your watch over Bluetooth.
 
-**What is stored.** The phone stores the sync link, your settings and the encrypted file, also those of up
-to four links that you used before. The watch
-stores the list with the secret keys, unencrypted, so that it works without the phone.
+**What is stored.** The phone stores the sync link, your settings and the last encrypted file of up to
+five links, also of links that you used before. The watch stores the list with the secret keys,
+unencrypted, so that it works without the phone.
 
 **How to delete it.** Clear the sync link in the settings and save while the app is open on the watch. Check
 that the codes are gone; if the watch was out of reach, open the app again with the phone nearby.
-Uninstalling the app also removes everything.
+Do this before you uninstall the app: uninstalling removes the codes from the watch, but the phone app may
+keep the link and the encrypted files, in case you install the app again.
 
 **Permissions.** The app uses the internet permission for that one download.
 

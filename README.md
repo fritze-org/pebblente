@@ -133,9 +133,13 @@ The app looks for changes each time it is opened.
   next start of the app. When the last code goes, the publisher refuses to publish an empty list, because
   that is more often an accident; use `run --allow-empty`.
 - **Lost phone or watch, or a leaked link:** the link cannot be revoked for data that somebody already
-  has. Change the secrets at the services. For a new link, look up `source`, `tag` and `command` in
-  `~/.config/pebble-sync/config.json`, delete this file and the one in `www`, and run `init` again with the
-  same source. Then publish, and save the new link in the settings on the phone.
+  has. Replace the link **before** you change any secrets, or the old link gets the new ones too:
+  1. Stop the publisher, also a run in progress: `systemctl --user stop pebble-sync.timer pebble-sync.service`.
+     Let no run by hand be active either.
+  2. Look up `source`, `tag` and `command` in `~/.config/pebble-sync/config.json`, delete this file and the
+     one in `www`, and run `init` again with the same source.
+  3. Change the secrets at the services. Then publish, save the new link in the settings on the phone and
+     start the timer again: `systemctl --user start pebble-sync.timer`.
 - **Remove everything from the watch:** clear the sync link in the settings and save while the app is
   open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with
   the phone nearby. If the settings show no link but the watch still has codes, uninstall the app.
