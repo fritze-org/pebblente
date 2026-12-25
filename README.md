@@ -157,11 +157,12 @@ cd watchapp && pebble build                 # creates build/watchapp.pbw
 pebble install --emulator emery
 
 uv run --with cryptography==50.0.1 python -m unittest discover -s server/tests    # publisher
+npm ci --ignore-scripts --prefix watchapp   # Clay, for the tests
 make -C watchapp/tests                      # watch code, phone code, end to end; needs Node.js 22 and a C compiler
 BUNDLE=$PWD/watchapp/build/pebble-js-app.js make -C watchapp/tests js             # the built phone code
 ```
 
-Run the last three from the top directory. Never use real links, exports or keys in tests or screenshots. CI
+Run the last four from the top directory. Never use real links, exports or keys in tests or screenshots. CI
 scans the whole history for secrets; `.gitleaks.toml` lists the allowed test values.
 
 ## License

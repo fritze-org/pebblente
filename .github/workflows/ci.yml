@@ -36,6 +36,8 @@ jobs:
         run: make -C watchapp/tests c
       - name: Phone code is ES5
         run: npx --yes acorn@8.15.0 --ecma5 --silent watchapp/src/pkjs/*.js
+      - run: npm ci --ignore-scripts
+        working-directory: watchapp
       - name: Phone code and end to end
         run: make -C watchapp/tests js
 
