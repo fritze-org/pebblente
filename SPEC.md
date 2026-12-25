@@ -46,7 +46,9 @@ comparison yourself, because it means reading them.
 - License: BSD-3-Clause, copyright "fritze-org" (the existing `LICENSE`).
 - Commits use a GitHub noreply address.
 - The app is meant for the Pebble appstore, as well as sideloading.
-- The repository must be private while this is being built.
+- This specification and `server/` may be public. Before pushing watchapp code while the repository is public, ask the
+  owner.
+- The owner tests on the watch. Give them a `.pbw`, installation steps and a short list of things to check.
 
 Each of these needs the owner's explicit yes, every time: making the repository public, submitting or
 updating anything in an appstore (see section 9: there is no review step), and posting to other projects.
@@ -192,8 +194,8 @@ Target platforms: aplite, basalt, chalk, diorite, emery, flint, gabbro. If one c
 sensibly, tell the owner instead of quietly dropping it. aplite is the tightest, with 24 kB for app and heap.
 
 **Identity.** UUID `eb439ad6-e1e7-408c-8126-b981bb0a103d`; keep it. Version `1.0.0`; the platform's
-documentation asks for `major.minor.0`, with a new version for each store release. The display name is still
-open (section 11), so keep it in as few places as possible.
+documentation asks for `major.minor.0`, with a new version for each store release. The working display name is
+"Pebblente" (section 11); keep it in as few places as possible.
 
 ## 8. Invariants and threat model
 
@@ -265,7 +267,7 @@ Call something tested only if it was run, and list what was not.
 
 ### Order of work
 
-1. Check that the repository is private. If it is not, do not push; ask the owner.
+1. Check whether the repository is public. If it is, ask the owner before pushing watchapp code.
 2. Watchapp skeleton with the permission, `pebble build`, and the emulator.
 3. Crypto on both sides, with tests.
 4. Server changes, phone sync, protocol, storage.
@@ -275,7 +277,7 @@ Call something tested only if it was run, and list what was not.
 
 ## 11. Open questions for the owner
 
-1. The display name. "Pebblente" joins two product names, which may conflict with the store policy
-   above. A neutral name is safer, with "unofficial" and Ente mentioned only in the description.
+1. The display name. "Pebblente" is the working name. It joins two product names, so there is some risk of a
+   complaint under the store policy above. The description must say "unofficial" either way. Confirm the name
+   before the first submission; the UUID identifies the app, so a later change is possible.
 2. How users should report security problems privately.
-3. Who can test on a real Pebble Time 2, before anything is submitted.
