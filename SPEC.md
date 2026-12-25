@@ -50,11 +50,11 @@ comparison yourself, because it means reading them.
 - License: BSD-3-Clause, copyright "fritze-org" (the existing `LICENSE`).
 - Commits use a GitHub noreply address.
 - The app is meant for the Pebble appstore, as well as sideloading.
-- This specification and `server/` may be public. Before pushing watchapp code while the repository is public, ask the
-  owner.
+- The app is called "TOTP Sync". The repository stays `pebblente`.
+- The repository is public, and all code for this project may be pushed to it.
 - The owner tests on the watch. Give them a `.pbw`, installation steps and a short list of things to check.
 
-Each of these needs the owner's explicit yes, every time: making the repository public, submitting or
+Each of these needs the owner's explicit yes, every time: changing the repository's visibility, submitting or
 updating anything in an appstore (see section 9: there is no review step), and posting to other projects.
 
 ## 3. What is in the repository
@@ -213,8 +213,8 @@ Target platforms: aplite, basalt, chalk, diorite, emery, flint, gabbro. If one c
 sensibly, tell the owner instead of quietly dropping it. aplite is the tightest, with 24 kB for app and heap.
 
 **Identity.** UUID `eb439ad6-e1e7-408c-8126-b981bb0a103d`; keep it. Version `1.0.0`; the platform's
-documentation asks for `major.minor.0`, with a new version for each store release. The working display name is
-"Pebblente" (section 11); keep it in as few places as possible.
+documentation asks for `major.minor.0`, with a new version for each store release. The display name is
+"TOTP Sync".
 
 ## 8. Invariants and threat model
 
@@ -245,6 +245,8 @@ From the documentation at developer.repebble.com, read on 2026-12-25. Check it a
 - Icons 80x80 and 144x144, and a 25x25 menu icon in the app.
 - The policies forbid suggesting that another company authorized the app, and names or icons that are
   confusingly similar to existing products. Do not use Ente's or Pebble's logos.
+- No listed app was called "TOTP Sync" on 2026-12-25; check again. The description should also contain
+  "authenticator" and "2FA codes", for people who do not know the term TOTP.
 - The description must say in its first lines that the user needs an own server running the
   publisher, which sources are supported, and that the app is unofficial.
 - Read the SDK license and the distribution agreement, and tell the owner about anything that conflicts with
@@ -287,7 +289,7 @@ Call something tested only if it was run, and list what was not.
 
 ### Order of work
 
-1. Check whether the repository is public. If it is, ask the owner before pushing watchapp code.
+1. Read sections 1 and 2 again. Everything you push is public at once.
 2. Watchapp skeleton with the permission, `pebble build`, and the emulator.
 3. Crypto on both sides, with tests.
 4. Server changes with both sources, phone sync, protocol, storage.
@@ -297,7 +299,4 @@ Call something tested only if it was run, and list what was not.
 
 ## 11. Open questions for the owner
 
-1. The display name. "Pebblente" is the working name. It joins two product names, so there is some risk of a
-   complaint under the store policy above, and it suggests that the app only works with Ente. The description must say "unofficial" either way. Confirm the name
-   before the first submission; the UUID identifies the app, so a later change is possible.
-2. How users should report security problems privately.
+1. How users should report security problems privately.
