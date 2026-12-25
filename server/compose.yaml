@@ -1,0 +1,21 @@
+services:
+  pebble-sync:
+    image: nginx:1.30.9-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /run, /tmp]
+    volumes:
+      - ${HOME}/pebble-sync/www:/srv:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [traefik]
+    labels:
+      traefik.enable: "true"
+      # Adjust host, entrypoint, resolver and network name to your Traefik setup.
+      traefik.http.routers.pebble-sync.rule: Host(`pebble.example.org`)
+      traefik.http.routers.pebble-sync.entrypoints: websecure
+      traefik.http.routers.pebble-sync.tls.certresolver: letsencrypt
+      traefik.http.services.pebble-sync.loadbalancer.server.port: "80"
+
+networks:
+  traefik:
+    external: true
