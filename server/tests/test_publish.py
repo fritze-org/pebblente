@@ -289,7 +289,11 @@ class Commands(unittest.TestCase):
         self.assertFalse(self.published())
         for _ in range(50):  # the program that it started is gone as well
             state = Path(f"/proc/{pid.read_text().strip()}/stat")
-            if not state.exists() or state.read_text().split()[2] == "Z":
+            try:
+                gone = state.read_text().split()[2] == "Z"
+            except (FileNotFoundError, ProcessLookupError):  # it may vanish at any moment
+                gone = True
+            if gone:
                 break
             time.sleep(0.1)
         else:
