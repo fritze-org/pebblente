@@ -147,6 +147,9 @@ The app looks for changes each time it is opened.
      a new link. The source stays the same, and the timer can keep running.
   2. Change the secrets at the services, and in the source.
   3. Run `uv run --script publish.py run` and save the new link in the settings on the phone.
+- **Update the publisher:** stop it with `systemctl --user stop pebble-sync.timer pebble-sync.service` and let
+  no run by hand be active, because different versions may not wait for each other. Then replace
+  `~/pebble-sync/publish.py` and start the timer again: `systemctl --user start pebble-sync.timer`.
 - **Remove everything from the watch:** clear the sync link in the settings and save while the app is
   open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with
   the phone nearby. Saving any setting without a link always does this. On a new phone, enter the link

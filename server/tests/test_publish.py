@@ -260,14 +260,54 @@ class Commands(unittest.TestCase):
         self.assertIn("there was no file", note)
         self.assertNotEqual(out.strip(), url)
 
-    def test_rotate_changes_nothing_if_the_old_file_stays(self):
+    def test_rotate_if_the_old_file_cannot_be_deleted(self):
+        self.init_command("exit 1")
+        old = self.www / json.loads(publish.CONFIG.read_text())["name"]
+        self.www.mkdir()
+        old.write_text("old")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            out, note = self.call("rotate")
+        self.assertIn("could not delete", note)
+        self.assertNotIn(old.name, out)
+        self.assertEqual(self.call("link")[0], out)
+        self.call("run", "--dry-run")
+        self.assertTrue(old.exists())
+        self.call("run")  # deletes it, although the source fails
+        self.assertFalse(old.exists())
+        self.assertNotIn("retired", json.loads(publish.CONFIG.read_text()))
+
+    def test_rotate_if_the_configuration_cannot_be_written(self):
         url = self.init_command(f"echo '{link()}'")
         self.call("run")
-        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+        with mock.patch.object(publish, "write_atomic", side_effect=OSError):
             out, error = self.call("rotate")
         self.assertEqual(out, "")
-        self.assertIn("the link is unchanged", error)
+        self.assertIn("the old link is still in use", error)
         self.assertEqual(self.call("link")[0].strip(), url)
+        self.assertEqual(self.names(), ["Example"])
+
+    def test_interrupted_rotation_is_completed(self):
+        self.init_command(f"echo '{link()}'")
+        self.call("run")
+        old = json.loads(publish.CONFIG.read_text())["name"]
+        with mock.patch.object(publish, "delete_retired", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.call("rotate")
+        self.assertTrue((self.www / old).exists())
+        self.call("run")
+        new = json.loads(publish.CONFIG.read_text())["name"]
+        self.assertNotEqual(new, old)
+        self.assertEqual([p.name for p in self.www.iterdir()], [new])
+
+    def test_lock_is_never_the_configuration(self):
+        with mock.patch.object(publish, "CONFIG", self.dir / "config.lock"):
+            self.init_command(f"echo '{link()}'")
+            self.assertEqual(self.call("run")[0], "published 1 codes\n")
+
+    def test_lock_that_cannot_be_opened(self):
+        self.init_command(f"echo '{link()}'")
+        (publish.CONFIG.parent / "config.json.lock").mkdir()
+        self.assertIn("could not open the lock file", self.call("run")[1])
 
     def test_waiting_run_uses_the_new_key(self):
         self.init_command(f"echo '{link()}'")

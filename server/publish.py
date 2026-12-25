@@ -290,13 +290,32 @@ def locked_config():
     """The configuration, which stays valid for the duration: only one run or rotation at a time."""
     load_config()  # complains if there is none
     # Not the configuration itself, because a rotation replaces that file.
-    with CONFIG.with_suffix(".lock").open("w") as lock:
+    path = CONFIG.with_name(CONFIG.name + ".lock")
+    try:
+        lock = path.open("w")
+    except OSError as error:
+        sys.exit(f"could not open the lock file {path}: {type(error).__name__}")
+    with lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("waiting for another run to finish", file=sys.stderr)
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield load_config()  # again: the key may have changed in the meantime
+
+
+def delete_retired(config: dict) -> None:
+    """Deletes the files of replaced links. The configuration lists them until that has worked."""
+    if not config.get("retired"):
+        return
+    try:
+        for name in config["retired"]:
+            (WWW / name).unlink(missing_ok=True)
+        del config["retired"]
+        save_config(config)
+    except OSError as error:
+        print(f"warning: could not delete the files of old links in {WWW}: {type(error).__name__}; "
+              "the next run tries again", file=sys.stderr)
 
 
 def check_output(args) -> None:
@@ -349,16 +368,16 @@ def rotate(args) -> None:
     check_output(args)
     with locked_config() as config:
         old = WWW / config["name"]
-        try:  # first, so that a failure cannot leave it online without anybody knowing its name
-            old.unlink()
-            print("The old file is deleted.", file=sys.stderr)
-        except FileNotFoundError:
+        if not old.exists():
             print(f"warning: there was no file {old}; if it is published from elsewhere, delete it there",
                   file=sys.stderr)
-        except OSError as error:
-            sys.exit(f"could not delete {old}: {type(error).__name__}; the link is unchanged")
+        config["retired"] = [*config.get("retired", []), config["name"]]
         config.update(new_address())
-        save_config(config)
+        try:  # before the deletion: from here on, no run can publish under the old link
+            save_config(config)
+        except OSError as error:
+            sys.exit(f"could not write {CONFIG}: {type(error).__name__}; the old link is still in use")
+        delete_retired(config)
     print("If the old link leaked, also change the secrets at the services: whoever has it may have "
           "copied them.\nThen use `publish.py run` and save the new link in the settings on the phone.",
           file=sys.stderr)
@@ -371,6 +390,8 @@ def run(args) -> None:
 
 
 def publish(config: dict, args) -> None:
+    if not args.dry_run:
+        delete_retired(config)
     try:
         links = SOURCES[config["source"]](config)
     except SourceError as error:
