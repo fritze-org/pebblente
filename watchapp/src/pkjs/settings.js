@@ -1,0 +1,82 @@
+'use strict';
+
+// The settings page and what is stored on the phone:
+//   clay-settings    the values of the settings page, the sync link among them (written by Clay)
+//   totp-sync-file   the last accepted file, still encrypted, with its address and time
+//   totp-sync-clear  set after the link was cleared, until a new link is saved
+
+var Clay = require('@rebble/clay');
+var page = require('./page');
+
+var FILE = 'totp-sync-file';
+var CLEARED = 'totp-sync-clear';
+var TIMEOUTS = [0, 30, 60, 120, 300];
+
+// Clay would send all values to the watch by itself, including the link.
+var clay = new Clay(page, null, {autoHandleEvents: false});
+
+function readObject(name) {
+  try {
+    var value = JSON.parse(localStorage.getItem(name));
+    return typeof value === 'object' && value !== null ? value : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+exports.pageUrl = function() {
+  return clay.generateUrl();
+};
+
+exports.link = function() {
+  var link = readObject('clay-settings').link;
+  return typeof link === 'string' ? link.replace(/^\s+|\s+$/g, '') : '';
+};
+
+exports.prefs = function() {
+  var values = readObject('clay-settings');
+  var timeout = parseInt(values.timeout, 10);
+  return {timeout: TIMEOUTS.indexOf(timeout) < 0 ? 0 : timeout, wrap: values.wrap === true};
+};
+
+// Stores the answer of the settings page. Returns false if it cannot be read.
+exports.save = function(response) {
+  var before = exports.link();
+  var stored = localStorage.getItem('clay-settings');
+  try {
+    if (!clay.getSettings(response, false).hasOwnProperty('link')) {
+      // Not from our page. A missing link must not count as a cleared one.
+      throw new Error('no link');
+    }
+  } catch (e) {
+    if (stored !== null) {
+      localStorage.setItem('clay-settings', stored);
+    } else {
+      localStorage.removeItem('clay-settings');
+    }
+    return false;
+  }
+  var link = exports.link();
+  if (link !== '') {
+    localStorage.removeItem(CLEARED);
+  } else if (before !== '') {
+    localStorage.setItem(CLEARED, '1');
+    localStorage.removeItem(FILE);
+  }
+  return true;
+};
+
+exports.isCleared = function() {
+  return localStorage.getItem(CLEARED) === '1';
+};
+
+// Returns {file, ts} for an address, or null. The file may belong to another key.
+exports.cachedFile = function(url) {
+  var cached = readObject(FILE);
+  return cached.url === url && typeof cached.file === 'string' && typeof cached.ts === 'number' ?
+    cached : null;
+};
+
+exports.cacheFile = function(url, file, ts) {
+  localStorage.setItem(FILE, JSON.stringify({url: url, file: file, ts: ts}));
+};

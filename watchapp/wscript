@@ -1,0 +1,55 @@
+"""Builds the watchapp. Based on the default wscript of `pebble new-project`."""
+import re
+
+from waflib import Task
+
+top = '.'
+out = 'build'
+
+# Clay's settings page embeds a commercial font, see NOTICE. The page falls back to the phone's font.
+FONT = re.compile(r'(application/font-woff;charset=utf-8;base64,)[A-Za-z0-9+/=]+')
+
+
+def options(ctx):
+    ctx.load('pebble_sdk')
+
+
+def configure(ctx):
+    ctx.load('pebble_sdk')
+
+
+def remove_font_after_merge():
+    merge = Task.classes['merge_js']
+    original_run = merge.run
+
+    def run(self):
+        result = original_run(self)
+        for node in self.outputs:
+            text = node.read(encoding='utf-8')
+            text, count = FONT.subn(r'\1', text)
+            if count == 0 or 'd09GR' in text:  # the start of every WOFF file
+                self.generator.bld.fatal(f'could not remove the font from {node}')
+            node.write(text, encoding='utf-8')
+        return result
+
+    merge.run = run
+
+
+def build(ctx):
+    ctx.load('pebble_sdk')
+    remove_font_after_merge()
+
+    binaries = []
+    cached_env = ctx.env
+    for platform in ctx.env.TARGET_PLATFORMS:
+        ctx.env = ctx.all_envs[platform]
+        ctx.set_group(ctx.env.PLATFORM_NAME)
+        app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
+        ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'), target=app_elf, bin_type='app')
+        binaries.append({'platform': platform, 'app_elf': app_elf})
+    ctx.env = cached_env
+
+    ctx.set_group('bundle')
+    ctx.pbl_bundle(binaries=binaries,
+                   js=ctx.path.ant_glob('src/pkjs/**/*.js'),
+                   js_entry_file='src/pkjs/index.js')

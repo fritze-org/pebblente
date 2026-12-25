@@ -3,36 +3,121 @@
 # requires-python = ">=3.11"
 # dependencies = ["cryptography==50.0.1"]
 # ///
-"""Publish tagged Ente Auth codes as an encrypted file for the Pebble watchapp.
+"""Publish TOTP secrets as an encrypted file for the Pebble watchapp TOTP Sync.
 
-  publish.py init --url https://pebble.example.org   create key and path, print sync link
-  publish.py run                                     export, filter, encrypt, write
-  publish.py run --dry-run                           show what would be published
+  publish.py init --url https://pebble.example.org   create key and path, print the sync link
+  publish.py run                                     get the codes, encrypt, write
+  publish.py run --dry-run                           show the names that would be published
   publish.py link                                    print the sync link again
 
-Decrypted codes only pass through a pipe and memory; they are never written to disk.
+The codes come from a source, which `init` selects:
+
+  --source ente      (default) codes from Ente Auth with the tag given by --tag, through its CLI
+  --source command -- PROGRAM ARGUMENT...
+                     the otpauth:// links that a program prints, one per line. All of them are
+                     published: put only those codes into its output that belong on the watch.
+
+Secrets only pass through a pipe and memory; they are never written to disk unencrypted.
 """
 import argparse
 import base64
+import binascii
+import hashlib
 import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-HEADER = "pebble-auth-sync:1"
-MAX_ACCOUNTS = 100
-MAX_NAME_BYTES = 31
+HEADER = "totp-sync:1"  # see docs/format.md
+MAX_CODES = 100
+MAX_TEXT_BYTES = 48
+MAX_KEY_BYTES = 64
 CONFIG = Path(os.environ.get("PEBBLE_SYNC_CONFIG", "~/.config/pebble-sync/config.json")).expanduser()
 WWW = Path(os.environ.get("PEBBLE_SYNC_WWW", "~/pebble-sync/www")).expanduser()
+SOURCE_TIMEOUT = float(os.environ.get("PEBBLE_SYNC_TIMEOUT", "120"))
+
+
+class SourceError(Exception):
+    """The source gave no reliable list, so nothing may be published."""
+
+
+# --- sources: each one takes the configuration and returns a list of otpauth:// links ---
+
+
+def output_of(command: list[str]) -> str:
+    """Runs a program without a shell. A failure of any kind raises SourceError."""
+    # Its error output is discarded because it might contain secrets, and ours ends up in a log.
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+    except (OSError, ValueError) as error:
+        raise SourceError(f"could not start {command[0]}: {type(error).__name__}") from None
+    try:
+        output, _ = process.communicate(timeout=SOURCE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise SourceError(f"{command[0]} did not finish within {SOURCE_TIMEOUT:g} seconds") from None
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)  # including the programs it started
+            process.stdout.close()
+            process.wait()
+    if process.returncode:
+        raise SourceError(f"{command[0]} exited with status {process.returncode}; "
+                          "run it by hand to see why")
+    try:
+        return output.decode()
+    except UnicodeDecodeError:
+        raise SourceError(f"the output of {command[0]} is not UTF-8") from None
+
+
+def links_in(output: str) -> list[str]:
+    return [line for line in map(str.strip, output.split("\n")) if line]
+
+
+def query_of(link: str) -> dict[str, str]:
+    """The parameters of an otpauth:// link. Raises ValueError if it is unreadable."""
+    # Some programs do not escape "#" in names; there are no real fragments in these links.
+    query = urlsplit(link.replace("#", "%23")).query
+    return {name: values[0] for name, values in parse_qs(query).items()}
+
+
+def ente_source(config: dict) -> list[str]:
+    """The export of the Ente CLI. Tags and the trash are in Ente's own field codeDisplay."""
+    def is_wanted(link: str) -> bool:
+        try:
+            display = json.loads(query_of(link).get("codeDisplay", "{}"))
+        except ValueError:
+            return False
+        if not isinstance(display, dict) or display.get("trashed"):
+            return False
+        tags = display.get("tags")
+        return isinstance(tags, list) and config["tag"].casefold() in (
+            str(tag).casefold() for tag in tags)
+
+    output = output_of([os.environ.get("ENTE_BIN", "ente"), "auth", "export", "--plaintext",
+                        "--output", "-", "--no-input"])
+    return [link for link in links_in(output) if is_wanted(link)]
+
+
+def command_source(config: dict) -> list[str]:
+    return links_in(output_of(config["command"]))
+
+
+SOURCES = {"ente": ente_source, "command": command_source}
+
+
+# --- from links to codes ---
 
 
 def b64(data: bytes) -> str:
@@ -43,108 +128,108 @@ def unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def cut(text: str, limit: int) -> str:
-    return text.encode()[:limit].decode(errors="ignore").strip()
-
-
 def clean(text: str) -> str:
+    """One line without control characters and without surrounding space."""
+    text = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in text)
     return " ".join(text.split())
 
 
-def parse(line: str) -> dict:
-    """One line of `ente auth export --plaintext`. Raises ValueError if unusable."""
-    uri = urlsplit(line.replace("#", "%23"))
-    if uri.scheme != "otpauth":
-        raise ValueError("not an otpauth:// link")
-    query = {k: v[0] for k, v in parse_qs(uri.query).items()}
-    label = unquote(uri.path.lstrip("/"))
-    issuer = clean(query.get("issuer") or (label.split(":")[0] if ":" in label else ""))
-    if issuer and label.startswith(issuer + ":"):
-        user = label[len(issuer) + 1:]
-    else:
-        user = label.split(":", 1)[-1]
+def cut(text: str) -> str:
+    return text.encode(errors="ignore")[:MAX_TEXT_BYTES].decode(errors="ignore").strip()
+
+
+def decode_secret(text: str) -> bytes:
+    """Base32, with or without padding, spaces and dashes. Raises ValueError."""
+    text = re.sub(r"[\s-]", "", text).rstrip("=").upper()
     try:
-        display = json.loads(query.get("codeDisplay", "{}"))
-    except json.JSONDecodeError:
-        display = {}
-    if not isinstance(display, dict):
-        display = {}
-    return {
-        "type": uri.netloc.lower(),
-        "issuer": issuer,
-        "user": clean(user),
-        "secret": re.sub(r"[\s-]", "", query.get("secret", "")).rstrip("=").upper(),
-        "algorithm": query.get("algorithm", "SHA1").upper().removeprefix("ALGORITHM."),
-        "digits": int(query.get("digits") or 6),
-        "period": int(query.get("period") or 30),
-        "tags": [str(t).lower() for t in display.get("tags") or []],
-        "trashed": bool(display.get("trashed")),
-    }
+        key = base64.b32decode(text + "=" * (-len(text) % 8))
+    except (binascii.Error, ValueError):
+        key = b""
+    if not key:
+        raise ValueError("invalid secret")
+    return hashlib.sha1(key).digest() if len(key) > MAX_KEY_BYTES else key
 
 
-def problem(code: dict) -> str | None:
-    """Why the watchapp could not show this code correctly."""
-    if code["type"] != "totp":
-        return f"{code['type']} codes are not supported by the watchapp"
-    if code["algorithm"] != "SHA1":
-        return f"{code['algorithm']} is not supported by the watchapp"
-    if code["digits"] not in (6, 8):
-        return f"{code['digits']} digits are not supported by the watchapp"
-    if not 1 <= code["period"] <= 255:
-        return f"period {code['period']} is not supported by the watchapp"
-    if not re.fullmatch(r"[A-Z2-7]{2,256}", code["secret"]):
-        return "invalid secret"
-    return None
+def whole_number(text: str) -> int | None:
+    return int(text) if re.fullmatch(r"[0-9]{1,9}", text) else None
 
 
-def select(export: str, tag: str) -> tuple[list[dict], list[str]]:
-    """Returns (watch accounts, warnings). Warnings never contain secrets."""
-    chosen, warnings, seen = [], [], set()
-    for number, line in enumerate(filter(None, map(str.strip, export.splitlines())), 1):
+def read_code(link: str) -> tuple[str, dict | None, str | None]:
+    """Returns (name, code, None), or (name, None, reason) if the app cannot show this code.
+
+    Neither names nor reasons contain a secret. Raises ValueError if the link is unreadable."""
+    uri = urlsplit(link.replace("#", "%23"))
+    if uri.scheme != "otpauth":
+        raise ValueError
+    query = query_of(link)
+    label = unquote(uri.path.lstrip("/"))
+    prefix, colon, rest = label.partition(":")
+    issuer = clean(query.get("issuer", "")) or (clean(prefix) if colon else "")
+    if issuer and label.startswith(issuer + ":"):  # the issuer itself may contain a colon
+        user = clean(label[len(issuer) + 1:])
+    else:
+        user = clean(rest if colon else label)
+    name = cut(issuer) or cut(user) or "Account"
+    user = cut(user)
+
+    kind = uri.netloc.lower()
+    algorithm = clean(query.get("algorithm", "SHA1")).upper().removeprefix("ALGORITHM.")
+    digits = whole_number(query.get("digits", "6"))
+    period = whole_number(query.get("period", "30"))
+    reason = None
+    if kind != "totp":
+        reason = "only TOTP codes are supported"
+    elif algorithm.replace("-", "") != "SHA1":
+        reason = "only the algorithm SHA-1 is supported"
+    elif digits not in (6, 8):
+        reason = "only 6 or 8 digits are supported"
+    elif period is None or not 1 <= period <= 255:
+        reason = "only periods from 1 to 255 seconds are supported"
+    else:
         try:
-            code = parse(line)
+            key = decode_secret(query.get("secret", ""))
+        except ValueError as error:
+            reason = str(error)
+    if reason:
+        return name, None, reason
+    return name, {"name": name, "user": "" if user == name else user, "key": b64(key),
+                  "digits": digits, "period": period}, None
+
+
+def read_codes(links: list[str]) -> tuple[list[dict], list[str]]:
+    """Returns (codes, warnings). Warnings never contain secrets."""
+    codes, warnings = [], []
+    for number, link in enumerate(links, 1):
+        try:
+            name, code, reason = read_code(link)
         except ValueError:
-            warnings.append(f"entry {number}: unreadable, skipped")
+            warnings.append(f"entry {number} is not a readable otpauth:// link, skipped")
             continue
-        if code["trashed"] or tag.lower() not in code["tags"] or code["secret"] in seen:
-            continue
-        name = code["issuer"] or code["user"] or "Account"
-        if reason := problem(code):
+        if reason:
             warnings.append(f"{name}: {reason}, skipped")
-            continue
-        seen.add(code["secret"])
-        chosen.append(code | {"name": name})
-    if len(chosen) > MAX_ACCOUNTS:
-        warnings.append(f"only the first {MAX_ACCOUNTS} of {len(chosen)} accounts are published")
-        chosen = chosen[:MAX_ACCOUNTS]
-
-    names = [c["name"] for c in chosen]
-    accounts = []
-    for code in chosen:
-        name = code["name"]
-        if names.count(name) > 1 and code["user"]:  # e.g. two GitHub accounts
-            name = f"{cut(name, 12)}: {code['user']}"
-        account = {
-            "ACCOUNT_NAME": cut(name, MAX_NAME_BYTES),
-            "ACCOUNT_SECRET": code["secret"],
-            "ACCOUNT_PERIOD": code["period"],
-            "ACCOUNT_DIGITS": code["digits"],
-        }
-        if code["user"] and code["user"] != code["name"]:
-            account["ACCOUNT_LABEL"] = code["user"][:64]
-        accounts.append(account)
-    accounts.sort(key=lambda a: (a["ACCOUNT_NAME"].casefold(), a["ACCOUNT_SECRET"]))
-    return accounts, warnings
+        elif code not in codes:
+            codes.append(code)
+    codes.sort(key=lambda code: (code["name"].casefold(), code["user"], code["key"],
+                                 code["digits"], code["period"], code["name"]))
+    if len(codes) > MAX_CODES:
+        warnings.append(f"only the first {MAX_CODES} of {len(codes)} codes are published")
+    return codes[:MAX_CODES], warnings
 
 
-def seal(key: bytes, payload: dict) -> str:
+# --- the published file ---
+
+
+def seal(key: bytes, content: dict) -> str:
     iv = secrets.token_bytes(12)
-    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    data = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
     return f"{HEADER}:{b64(iv)}:{b64(AESGCM(key).encrypt(iv, data, HEADER.encode()))}\n"
 
 
 def unseal(key: bytes, text: str) -> dict:
-    iv, data = text.strip().removeprefix(HEADER + ":").split(":")
+    """Raises InvalidTag or ValueError if this is not a file made with this key."""
+    head, version, iv, data = text.strip().split(":")
+    if f"{head}:{version}" != HEADER:
+        raise ValueError
     return json.loads(AESGCM(key).decrypt(unb64(iv), unb64(data), HEADER.encode()))
 
 
@@ -153,6 +238,8 @@ def write_atomic(path: Path, text: str, mode: int) -> None:
     try:
         with os.fdopen(fd, "w") as handle:
             handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.chmod(temp, mode)
         os.replace(temp, path)
     except BaseException:
@@ -160,11 +247,19 @@ def write_atomic(path: Path, text: str, mode: int) -> None:
         raise
 
 
+# --- commands ---
+
+
 def load_config() -> dict:
     try:
-        return json.loads(CONFIG.read_text())
+        config = json.loads(CONFIG.read_text())
+        if config["source"] not in SOURCES:
+            sys.exit(f"{CONFIG}: unknown source")
+        return config
     except FileNotFoundError:
         sys.exit(f"{CONFIG} is missing; run `publish.py init --url https://...` first")
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"{CONFIG} is damaged")
 
 
 def sync_link(config: dict) -> str:
@@ -175,67 +270,79 @@ def init(args) -> None:
     url = args.url.rstrip("/")
     if not re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~-]+)*", url):
         sys.exit("--url must be a plain https:// address")
+    config = {"url": url, "name": secrets.token_hex(16), "key": b64(secrets.token_bytes(32)),
+              "source": args.source}
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if args.source == "ente":
+        if command:
+            sys.exit("a program is only possible with --source command")
+        config["tag"] = "watch" if args.tag is None else args.tag
+        note = f"Codes with the tag '{config['tag']}' in Ente Auth will be published."
+    else:
+        if not command:
+            sys.exit("--source command needs a program: init --url ... --source command -- PROGRAM")
+        if args.tag is not None:
+            sys.exit("--tag only works with --source ente")
+        config["command"] = command
+        note = f"EVERY code that {command[0]} prints will be published. There is no filter."
     if CONFIG.exists():
         sys.exit(f"{CONFIG} already exists; delete it to create a new key and link")
     CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    config = {"url": url, "name": secrets.token_hex(16), "key": b64(secrets.token_bytes(32)),
-              "tag": args.tag}
     write_atomic(CONFIG, json.dumps(config, indent=2) + "\n", 0o600)
+    print(note, file=sys.stderr)
+    print("The sync link is as sensitive as a password:", file=sys.stderr)
     print(sync_link(config))
 
 
 def run(args) -> None:
     config = load_config()
-    command = [os.environ.get("ENTE_BIN", "ente"), "auth", "export", "--plaintext",
-               "--output", "-", "--no-input"]
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        sys.exit(f"could not run the Ente CLI: {type(error).__name__}")
-    if result.returncode:
-        sys.exit(f"ente exited with status {result.returncode}; nothing published")
-    accounts, warnings = select(result.stdout, config["tag"])
+        links = SOURCES[config["source"]](config)
+    except SourceError as error:
+        sys.exit(f"{error}; nothing published")
+    codes, warnings = read_codes(links)
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     if args.dry_run:
-        for account in accounts:
-            print(account["ACCOUNT_NAME"])
+        for code in codes:
+            print(code["name"])
         return
-    if not accounts and not args.allow_empty:
-        sys.exit(f"no usable codes tagged '{config['tag']}'; nothing published "
-                 "(use --allow-empty to clear the watch)")
+    if not codes and not args.allow_empty:
+        sys.exit("no usable codes; nothing published (use --allow-empty to clear the watch)")
 
     key, target = unb64(config["key"]), WWW / config["name"]
     previous = 0
-    if target.exists():
-        try:
-            old = unseal(key, target.read_text())
-            if old["accounts"] == accounts:
-                print(f"unchanged, {len(accounts)} accounts")
-                return
-            previous = old["ts"]
-        except (InvalidTag, ValueError, KeyError):
-            pass
+    try:
+        old = unseal(key, target.read_text())
+        if old["codes"] == codes:
+            print(f"unchanged, {len(codes)} codes")
+            return
+        previous = old["ts"]
+    except (FileNotFoundError, InvalidTag, ValueError, KeyError):
+        pass
     WWW.mkdir(parents=True, exist_ok=True)
     WWW.chmod(0o755)  # the web server's user must get in, whatever the umask
     stamp = max(int(time.time()), previous + 1)
-    write_atomic(target, seal(key, {"ts": stamp, "accounts": accounts}), 0o644)
-    print(f"published {len(accounts)} accounts")
+    write_atomic(target, seal(key, {"ts": stamp, "codes": codes}), 0o644)
+    print(f"published {len(codes)} codes")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(required=True)
-    p = commands.add_parser("init")
-    p.add_argument("--url", required=True)
-    p.add_argument("--tag", default="watch")
+    p = commands.add_parser("init", help="create the key and the path, print the sync link")
+    p.add_argument("--url", required=True, help="address under which the web server is reachable")
+    p.add_argument("--source", choices=SOURCES, default="ente")
+    p.add_argument("--tag", help="for --source ente: publish codes with this tag (default: watch)")
+    p.add_argument("command", nargs=argparse.REMAINDER, metavar="-- PROGRAM ARGUMENT...",
+                   help="for --source command: EVERY code that this program prints is published")
     p.set_defaults(func=init)
-    p = commands.add_parser("run")
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--allow-empty", action="store_true")
+    p = commands.add_parser("run", help="publish the codes")
+    p.add_argument("--dry-run", action="store_true", help="only print names")
+    p.add_argument("--allow-empty", action="store_true", help="also publish an empty list")
     p.set_defaults(func=run)
-    p = commands.add_parser("link")
+    p = commands.add_parser("link", help="print the sync link again")
     p.set_defaults(func=lambda _: print(sync_link(load_config())))
     args = parser.parse_args()
     args.func(args)

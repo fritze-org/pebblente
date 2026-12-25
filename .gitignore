@@ -1,0 +1,11 @@
+# Builds
+watchapp/build/
+watchapp/node_modules/
+watchapp/tests/out/
+.lock-waf*
+__pycache__/
+
+# Never commit what the publisher creates
+config.json
+www/
+.tmp-*

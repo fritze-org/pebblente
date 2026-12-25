@@ -1,0 +1,34 @@
+{
+  "name": "totp-sync",
+  "author": "fritze-org",
+  "version": "1.0.0",
+  "license": "BSD-3-Clause",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {
+    "@rebble/clay": "1.1.0"
+  },
+  "pebble": {
+    "displayName": "TOTP Sync",
+    "uuid": "eb439ad6-e1e7-408c-8126-b981bb0a103d",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery", "flint", "gabbro"],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": ["configurable"],
+    "usesPermissions": ["Internet"],
+    "messageKeys": ["MESSAGE"],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}

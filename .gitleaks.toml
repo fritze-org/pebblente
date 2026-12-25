@@ -1,0 +1,37 @@
+title = "TOTP Sync"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "sync-link"
+description = "Sync link with its key"
+regex = '''https?://[^\s"'<>#]+#([A-Za-z0-9_-]{43})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "otpauth-link"
+description = "Secret in an otpauth link"
+regex = '''(?i)otpauth://[^\s"'<>]*[?&]secret=([^&\s"'<>]+)'''
+secretGroup = 1
+
+[[rules]]
+id = "raw-key"
+description = "256-bit key in base64url"
+regex = '''\b([A-Za-z0-9_-]{43})\b'''
+secretGroup = 1
+entropy = 3.5
+
+# Made-up values in tests and documentation. Only exact values may be listed here.
+[[allowlists]]
+description = "Test values"
+regexTarget = "secret"
+regexes = [
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8$''', # the bytes 0 to 31, docs/format.md
+  '''^MTIzNDU2Nzg5MDEyMzQ1Njc4OTA$''',                 # the key of RFC 6238
+  '''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''',             # the same key in Base32
+  '''^SGVsbG8h3q2-7w$''',                               # docs/format.md
+  '''^\$\{secret\}`$''',                                # placeholders in the tests' code
+  '''^\{secret\}\{query\}$''',
+  '''^\{SECRET\}$''',
+]

@@ -1,5 +1,5 @@
 [Unit]
-Description=Publish tagged Ente Auth codes for the Pebble
+Description=Publish TOTP codes for the Pebble watchapp TOTP Sync
 
 [Service]
 Type=oneshot
