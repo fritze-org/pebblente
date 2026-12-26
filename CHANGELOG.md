@@ -17,8 +17,7 @@ Publisher:
 - `publish.py rotate` replaces a leaked sync link in one step.
 - `init`, `link` and `rotate` print the link only to a terminal, unless `--allow-pipe` is given.
 - The publisher refuses a `config.json` that other users have access to. `chmod 600` fixes it.
-- To update, stop the timer and any run before you replace `publish.py`; see "Update the publisher" in the
-  README. The sync link stays the same.
+- To update, stop the timer and any run before you replace `publish.py`; see "Update the publisher" in the README. The sync link stays the same.
 
 ## 1.0.0
 
