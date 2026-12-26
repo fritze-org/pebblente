@@ -1,0 +1,52 @@
+name: Release
+
+# Started by hand: Actions > Release > Run workflow. Prepares a draft from the app that CI has built and
+# tested for this commit. Publishing the draft creates the tag. Nothing is sent to the appstore.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # create the draft
+      actions: read    # download the app from CI
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          version=$(jq -r .version watchapp/package.json)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.0$ ]] || fail "The version $version is not major.minor.0"
+          tag="v$version"
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          tags+=$'\n'$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name')
+          ! grep -Fxq "$tag" <<< "$tags" || fail "$tag exists already; raise the version or delete the old draft"
+
+          awk -v heading="## $version" '$0 == heading {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || fail "CHANGELOG.md has no section $version"
+
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" \
+            --jq '.workflow_runs[0].id // empty')
+          [ -n "$run" ] || fail "CI has not succeeded for this commit; wait for it, then start this again"
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name watchapp --dir app
+          built=$(unzip -p app/watchapp.pbw appinfo.json | jq -r .versionLabel)
+          [ "$built" = "$version" ] || fail "The app has the version $built instead of $version"
+
+          printf '\nSHA-256 of `watchapp.pbw`: `%s`\n' "$(sha256sum app/watchapp.pbw | cut -d' ' -f1)" >> notes.md
+          url=$(gh release create "$tag" app/watchapp.pbw --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TOTP Sync $version" --notes-file notes.md --draft)
+          echo "Draft of $tag: $url" >> "$GITHUB_STEP_SUMMARY"

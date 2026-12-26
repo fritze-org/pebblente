@@ -184,6 +184,17 @@ Run the last four from the top directory. Never use real links, exports or keys 
 emulator: there, the settings page opens through a website without `https`, which could read the link. CI
 scans the whole history for secrets; `.gitleaks.toml` lists the allowed test values.
 
+### Release
+
+1. Raise the version in `watchapp/package.json` and `watchapp/package-lock.json` to the next `major.minor.0`, and
+   add its section to `CHANGELOG.md` and `store/listing.md`. Merge this and wait until CI has succeeded on `main`.
+2. On GitHub, start **Actions > Release > Run workflow** on `main`. It takes the app that CI has built, checks
+   it and prepares a draft of the release.
+3. Install `watchapp.pbw` from the draft and go through [the checklist](docs/checklist.md). Then publish the
+   draft, which also creates the tag.
+
+The appstore is separate and stays manual; see [store/listing.md](store/listing.md).
+
 ## License
 
 [BSD 3-Clause](LICENSE). [NOTICE](NOTICE) lists the material of others.
