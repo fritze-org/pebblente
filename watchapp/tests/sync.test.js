@@ -417,6 +417,50 @@ test('the link of version 1.0.0 is taken over', async () => {
   assert.ok(!lastPage().includes('pebble.example.org'));
 });
 
+test('a choice made with version 1.0.0 after going back to it wins', async () => {
+  await firstSync();
+  // It cleared its own link, but does not know the new key.
+  phone.storage.set('clay-settings', JSON.stringify({link: ''}));
+  phone.storage.set('totp-sync-clear', '1');
+  phone.storage.delete('totp-sync-files');
+  await phone.open();
+  assert.deepEqual((await watch.show()).codes, []);
+  assert.ok(!phone.storage.has('totp-sync-link'));
+
+  phone.storage.set('totp-sync-link', 'https://pebble.example.org/old#' + link.split('#')[1]);
+  phone.storage.set('clay-settings', JSON.stringify({link}));
+  await phone.open();
+  assert.equal(phone.storage.get('totp-sync-link'), link);
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
+test('there is no settings page while the old link cannot be moved', async () => {
+  publish([ALICE]);
+  for (const full of ['totp-sync-link', 'clay-settings']) {
+    phone.storage.clear();
+    phone.storage.set('clay-settings', JSON.stringify({link}));
+    const set = phone.storage.set;
+    phone.storage.set = function(key, value) {
+      if (key === full) {
+        throw new Error('full');
+      }
+      return set.call(this, key, value);
+    };
+    phone.notifications = [];
+    await phone.open();
+    assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);  // it still works
+    const pages = phone.pages.length;
+    phone.emit('showConfiguration');
+    assert.equal(phone.pages.length, pages);
+    assert.match(phone.notifications[0], /Free some storage/);
+
+    delete phone.storage.set;
+    assert.ok(!lastPage().includes('pebble.example.org'));
+    assert.equal(phone.pages.length, pages + 1);
+    assert.equal(phone.storage.get('totp-sync-link'), link);
+  }
+});
+
 test('an answer that is not from the page changes nothing', async () => {
   await firstSync();
   const before = [...phone.storage].sort();

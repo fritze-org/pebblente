@@ -13,7 +13,13 @@ Pebble.addEventListener('appmessage', function(event) {
 });
 
 Pebble.addEventListener('showConfiguration', function() {
-  Pebble.openURL(settings.pageUrl());
+  var url = settings.pageUrl();
+  if (url) {
+    Pebble.openURL(url);
+  } else {
+    Pebble.showSimpleNotificationOnPebble('TOTP Sync', 'The phone could not store the settings. ' +
+      'Free some storage on the phone, then open the settings again.');
+  }
 });
 
 Pebble.addEventListener('webviewclosed', function(event) {

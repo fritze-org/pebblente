@@ -33,27 +33,38 @@ function trimmed(text) {
   return text.replace(/^\s+|\s+$/g, '');
 }
 
+function restore(name, value) {
+  if (value !== null) {
+    localStorage.setItem(name, value);
+  } else {
+    localStorage.removeItem(name);
+  }
+}
+
 // Returns the saved link, or an empty text.
 exports.link = function() {
   var values = readObject('clay-settings');
-  if (typeof values.link === 'string') {  // version 1.0.0 kept it there
-    var old = trimmed(values.link);
+  if (typeof values.link === 'string') {
+    // Only version 1.0.0 leaves it there, so it is the newest choice, also if it is empty.
+    var newest = trimmed(values.link);
     try {
-      if (localStorage.getItem(LINK) === null && old !== '') {
-        localStorage.setItem(LINK, old);
-      }
+      restore(LINK, newest || null);
       delete values.link;
       localStorage.setItem('clay-settings', JSON.stringify(values));
     } catch (e) {
-      return localStorage.getItem(LINK) || old;  // no space; the next call tries again
+      return newest;  // no space; the next call tries again
     }
   }
   return localStorage.getItem(LINK) || '';
 };
 
-// The page only learns whether there is a link. Clay adds the content of clay-settings to it.
+// The page only learns whether there is a link. Clay adds the content of clay-settings to it, so
+// there is no page, but null, if the phone could not remove the link from there.
 exports.pageUrl = function() {
   var link = exports.link();
+  if (typeof readObject('clay-settings').link === 'string') {
+    return null;
+  }
   clay.config = page(link === '' ? 'none' : format.parseLink(link) ? 'saved' : 'invalid');
   return clay.generateUrl();
 };
@@ -63,14 +74,6 @@ exports.prefs = function() {
   var timeout = parseInt(values.timeout, 10);
   return {timeout: TIMEOUTS.indexOf(timeout) < 0 ? 0 : timeout, wrap: values.wrap === true};
 };
-
-function restore(name, value) {
-  if (value !== null) {
-    localStorage.setItem(name, value);
-  } else {
-    localStorage.removeItem(name);
-  }
-}
 
 // Stores the answer of the settings page. Returns false if it cannot be read or stored.
 exports.save = function(response) {
