@@ -1,7 +1,7 @@
 {
   "name": "totp-sync",
   "author": "fritze-org",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "BSD-3-Clause",
   "keywords": ["pebble-app"],
   "private": true,
