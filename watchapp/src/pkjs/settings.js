@@ -1,21 +1,24 @@
 'use strict';
 
 // The settings page and what is stored on the phone:
-//   clay-settings    the values of the settings page, the sync link among them (written by Clay)
+//   clay-settings    the values of the settings page, but not the sync link (written by Clay)
+//   totp-sync-link   the sync link
 //   totp-sync-files  the last accepted file of each of the last links, still encrypted, with
 //                    its address and time; the newest first
 //   totp-sync-clear  set when saved without a link, until the watch has the state of a new link
 
 var Clay = require('@rebble/clay');
+var format = require('./format');
 var page = require('./page');
 
+var LINK = 'totp-sync-link';
 var FILES = 'totp-sync-files';
 var MAX_FILES = 5;
 var CLEARED = 'totp-sync-clear';
 var TIMEOUTS = [0, 30, 60, 120, 300];
 
 // Clay would send all values to the watch by itself, including the link.
-var clay = new Clay(page, null, {autoHandleEvents: false});
+var clay = new Clay(page('none'), null, {autoHandleEvents: false});
 
 function readObject(name) {
   try {
@@ -26,13 +29,44 @@ function readObject(name) {
   }
 }
 
-exports.pageUrl = function() {
-  return clay.generateUrl();
+function trimmed(text) {
+  return text.replace(/^\s+|\s+$/g, '');
+}
+
+function restore(name, value) {
+  if (value !== null) {
+    localStorage.setItem(name, value);
+  } else {
+    localStorage.removeItem(name);
+  }
+}
+
+// Returns the saved link, or an empty text.
+exports.link = function() {
+  var values = readObject('clay-settings');
+  if (typeof values.link === 'string') {
+    // Only version 1.0.0 leaves it there, so it is the newest choice, also if it is empty.
+    var newest = trimmed(values.link);
+    try {
+      restore(LINK, newest || null);
+      delete values.link;
+      localStorage.setItem('clay-settings', JSON.stringify(values));
+    } catch (e) {
+      return newest;  // no space; the next call tries again
+    }
+  }
+  return localStorage.getItem(LINK) || '';
 };
 
-exports.link = function() {
-  var link = readObject('clay-settings').link;
-  return typeof link === 'string' ? link.replace(/^\s+|\s+$/g, '') : '';
+// The page only learns whether there is a link. Clay adds the content of clay-settings to it, so
+// there is no page, but null, if the phone could not remove the link from there.
+exports.pageUrl = function() {
+  var link = exports.link();
+  if (typeof readObject('clay-settings').link === 'string') {
+    return null;
+  }
+  clay.config = page(link === '' ? 'none' : format.parseLink(link) ? 'saved' : 'invalid');
+  return clay.generateUrl();
 };
 
 exports.prefs = function() {
@@ -41,21 +75,24 @@ exports.prefs = function() {
   return {timeout: TIMEOUTS.indexOf(timeout) < 0 ? 0 : timeout, wrap: values.wrap === true};
 };
 
-// Stores the answer of the settings page. Returns false if it cannot be read.
+// Stores the answer of the settings page. Returns false if it cannot be read or stored.
 exports.save = function(response) {
+  var link = exports.link();
   var stored = localStorage.getItem('clay-settings');
   try {
     clay.getSettings(response, false);
-    if (typeof readObject('clay-settings').link !== 'string') {
-      // Not from our page. A missing link must not count as a cleared one.
-      throw new Error('no link');
+    var values = readObject('clay-settings');
+    if (typeof values.link !== 'string') {
+      throw new Error('no link');  // not from our page
     }
+    // An empty field keeps the saved link, because the page does not show it.
+    var next = values.remove === true ? '' : trimmed(values.link) || link;
+    delete values.link;
+    delete values.remove;  // else the switch would still be on the next time
+    localStorage.setItem('clay-settings', JSON.stringify(values));
+    restore(LINK, next || null);
   } catch (e) {
-    if (stored !== null) {
-      localStorage.setItem('clay-settings', stored);
-    } else {
-      localStorage.removeItem('clay-settings');
-    }
+    restore('clay-settings', stored);
     return false;
   }
   if (exports.link() === '') {  // even if there was none: the watch may have codes from elsewhere

@@ -16,8 +16,9 @@ your watch over Bluetooth.
 five links, also of links that you used before. The watch stores the list with the secret keys,
 unencrypted, so that it works without the phone.
 
-**How to delete it.** Clear the sync link in the settings and save while the app is open on the watch. Check
-that the codes are gone; if the watch was out of reach, open the app again with the phone nearby.
+**How to delete it.** Switch on "Remove the link and the codes" in the settings and save while the app is
+open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with the
+phone nearby.
 Do this before you uninstall the app: uninstalling removes the codes from the watch, but the phone app may
 keep the link and the encrypted files, in case you install the app again.
 

@@ -166,7 +166,7 @@ test('the settings page works with the stored values and can be cancelled', asyn
   phone.emit('showConfiguration', {});
   const page = decodeURIComponent(phone.pages[0]);
   assert.ok(page.startsWith('data:text/html'));
-  assert.ok(page.includes(link));
+  assert.ok(!page.includes(link));
   for (const notice of ['not affiliated', 'Pebble Technology', 'WITHOUT WARRANTY OF ANY KIND']) {
     assert.ok(page.includes(notice), notice);
   }
@@ -361,9 +361,120 @@ test('the link changes while a request is running', async () => {
   assert.ok(!phone.storage.get('totp-sync-files').includes(newFile.trim()));
 });
 
+const lastPage = () => {
+  phone.emit('showConfiguration');
+  return decodeURIComponent(phone.pages.at(-1));
+};
+
+test('the settings page never contains the saved link', async () => {
+  await phone.open();
+  assert.ok(!lastPage().includes('A link is saved'));
+  assert.ok(!lastPage().includes("messageKey:\"remove\""));
+  await firstSync();
+  phone.save({link: '', timeout: '60'});
+  await phone.settle();
+  const secrets = [...link.split('#'), new URL(link).pathname, 'pebble.example.org'];
+  let page = lastPage();
+  assert.ok(page.includes('A link is saved') && page.includes("messageKey:\"remove\""));
+  assert.ok(secrets.every((secret) => !page.includes(secret)));
+
+  phone.save({link: `${link}x`});
+  await phone.settle();
+  phone.notifications = [];
+  page = lastPage();
+  assert.ok(page.includes('The saved link is not valid'));
+  assert.ok(secrets.every((secret) => !page.includes(secret)));
+});
+
+test('an empty field keeps the saved link and the codes', async () => {
+  await firstSync([ALICE]);
+  publish([ALICE, BOB]);
+  phone.save({link: ' ', timeout: '120'});
+  await phone.settle();
+  const shown = await watch.show();
+  assert.deepEqual([shown.codes.length, shown.timeout], [2, 120]);
+  assert.deepEqual(phone.notifications, []);
+  assert.equal(phone.storage.get('totp-sync-link'), link);
+  assert.ok(!phone.storage.get('clay-settings').includes('https'));
+});
+
+test('removing wins over a pasted link and happens only once', async () => {
+  await firstSync();
+  phone.save({link, remove: true});
+  await phone.settle();
+  assert.deepEqual((await watch.show()).codes, []);
+  assert.ok(![...phone.storage.values()].join().includes('https'));
+  assert.ok(!phone.storage.get('clay-settings').includes('remove'));
+});
+
+test('the link of version 1.0.0 is taken over', async () => {
+  publish([ALICE]);
+  phone.storage.set('clay-settings', JSON.stringify({link: ` ${link} `, timeout: '60', wrap: true}));
+  await phone.open();
+  assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);
+  assert.equal(phone.storage.get('totp-sync-link'), link);
+  assert.deepEqual(JSON.parse(phone.storage.get('clay-settings')), {timeout: '60', wrap: true});
+  assert.ok(!lastPage().includes('pebble.example.org'));
+});
+
+test('a choice made with version 1.0.0 after going back to it wins', async () => {
+  await firstSync();
+  // It cleared its own link, but does not know the new key.
+  phone.storage.set('clay-settings', JSON.stringify({link: ''}));
+  phone.storage.set('totp-sync-clear', '1');
+  phone.storage.delete('totp-sync-files');
+  await phone.open();
+  assert.deepEqual((await watch.show()).codes, []);
+  assert.ok(!phone.storage.has('totp-sync-link'));
+
+  phone.storage.set('totp-sync-link', 'https://pebble.example.org/old#' + link.split('#')[1]);
+  phone.storage.set('clay-settings', JSON.stringify({link}));
+  await phone.open();
+  assert.equal(phone.storage.get('totp-sync-link'), link);
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
+test('there is no settings page while the old link cannot be moved', async () => {
+  publish([ALICE]);
+  for (const full of ['totp-sync-link', 'clay-settings']) {
+    phone.storage.clear();
+    phone.storage.set('clay-settings', JSON.stringify({link}));
+    const set = phone.storage.set;
+    phone.storage.set = function(key, value) {
+      if (key === full) {
+        throw new Error('full');
+      }
+      return set.call(this, key, value);
+    };
+    phone.notifications = [];
+    await phone.open();
+    assert.deepEqual((await watch.show()).codes, [ALICE_SHOWN]);  // it still works
+    const pages = phone.pages.length;
+    phone.emit('showConfiguration');
+    assert.equal(phone.pages.length, pages);
+    assert.match(phone.notifications[0], /Free some storage/);
+
+    delete phone.storage.set;
+    assert.ok(!lastPage().includes('pebble.example.org'));
+    assert.equal(phone.pages.length, pages + 1);
+    assert.equal(phone.storage.get('totp-sync-link'), link);
+  }
+});
+
+test('an answer that is not from the page changes nothing', async () => {
+  await firstSync();
+  const before = [...phone.storage].sort();
+  for (const response of ['nonsense', '{}', '{"remove":{"value":true}}', '{"link":{"value":1}}']) {
+    phone.emit('webviewclosed', {response: encodeURIComponent(response)});
+    await phone.settle();
+    assert.deepEqual([...phone.storage].sort(), before, response);
+  }
+  assert.equal((await watch.show()).codes.length, 2);
+});
+
 test('clearing the link removes the codes', async () => {
   await firstSync();
-  phone.save({link: ''});
+  phone.save({remove: true});
   await phone.settle();
   let shown = await watch.show();
   assert.deepEqual([shown.state, shown.codes], ['valid', []]);
@@ -395,7 +506,7 @@ test('the link is cleared while a request is running', async () => {
   await phone.open();
   phone.save({link});
   await phone.settle(() => phone.requests.length === 1);
-  phone.save({link: ''});
+  phone.save({remove: true});
   await phone.settle();
   assert.deepEqual((await watch.show()).codes, []);
   assert.ok(!phone.storage.has('totp-sync-files'));
@@ -404,7 +515,7 @@ test('the link is cleared while a request is running', async () => {
 test('clearing the link while the watch is away is made up for later', async () => {
   await firstSync();
   phone.lose = () => 'message';
-  phone.save({link: ''});
+  phone.save({remove: true});
   await phone.settle();
   assert.equal((await watch.show()).codes.length, 2);
   phone.lose = () => null;
@@ -419,7 +530,7 @@ test('a wipe that did not reach the watch is not lost if the next link fails', a
     phone.notifications = [];
     await firstSync();
     phone.lose = () => 'message';
-    phone.save({link: ''});
+    phone.save({remove: true});
     await phone.settle();
     assert.equal((await watch.show()).codes.length, 2);
 
