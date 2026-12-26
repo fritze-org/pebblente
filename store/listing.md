@@ -7,7 +7,7 @@ owner's explicit yes, each time.**
 | --- | --- |
 | Name | TOTP Sync |
 | Category | Tools & Utilities |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Source | https://github.com/fritze-org/pebblente |
 | Privacy policy | https://github.com/fritze-org/pebblente/blob/main/docs/privacy.md |
 | Icons | `icon_80.png`, `icon_144.png` |
@@ -34,6 +34,11 @@ owner's explicit yes, each time.**
 > Supported: TOTP with SHA-1, 6 or 8 digits.
 >
 > Setup guide, source code and privacy policy: https://github.com/fritze-org/pebblente
+
+## Release notes for 1.1.0
+
+> - The settings no longer show the saved sync link. An empty field keeps it.
+> - A new switch in the settings removes the link and the codes from the watch.
 
 ## Release notes for 1.0.0
 
