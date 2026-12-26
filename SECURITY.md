@@ -35,6 +35,8 @@ the watch and the password, they no longer help.
 - The publisher prints the sync link only to a terminal, unless told otherwise, so that it does not end up in
   a log by accident. `publish.py rotate` replaces a link and deletes its file. It cannot take back what
   somebody has already copied.
+- The settings page of the app says whether a link is saved, but never contains it. The phone still stores it
+  unencrypted.
 - AES-GCM on the phone, and SHA-1, HMAC and TOTP on the watch, were written for this project, because
   PebbleKit JS and the Pebble SDK do not offer them. They are tested with the vectors of the standards
   and against Node.js. Nobody has audited them. They do not try to resist attacks that measure

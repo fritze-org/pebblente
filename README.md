@@ -150,10 +150,11 @@ The app looks for changes each time it is opened.
 - **Update the publisher:** stop it with `systemctl --user stop pebble-sync.timer pebble-sync.service` and let
   no run by hand be active, because different versions may not wait for each other. Then replace
   `~/pebble-sync/publish.py` and start the timer again: `systemctl --user start pebble-sync.timer`.
-- **Remove everything from the watch:** clear the sync link in the settings and save while the app is
-  open on the watch. Check that the codes are gone; if the watch was out of reach, open the app again with
-  the phone nearby. Saving any setting without a link always does this. On a new phone, enter the link
-  before you save.
+- **Remove everything from the watch:** switch on "Remove the link and the codes" in the settings and save while
+  the app is open on the watch. Check that the codes are gone; if the watch was out of reach, open the app
+  again with the phone nearby.
+- **The saved link is not shown again** in the settings. An empty field keeps it. If none is saved, for example
+  on a new phone, saving any setting removes the codes from the watch, so enter the link before you save.
 - **Space:** Pebble, Pebble Steel, Time, Time Steel, Time Round and Pebble 2 have 4 kB for all codes, enough
   for about 80 with short names. The newer models hold 100. A list that does not fit is refused as a whole.
 - **Server inside your home network:** it needs a certificate that the phone trusts and a normal host name.
